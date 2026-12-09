@@ -45,10 +45,6 @@ interface NavigatorWithAudioSession {
   audioSession?: AudioSessionLike;
 }
 
-interface IosHtmlAudioElement extends HTMLAudioElement {
-  disableRemotePlayback?: boolean;
-}
-
 let initialized = false;
 let activeMicCount = 0;
 let sessionNeedsReassert = false;
@@ -56,7 +52,7 @@ let sessionNeedsReassert = false;
 const trackedContexts = new Set<AudioContext>();
 const primedContexts = new WeakSet<AudioContext>();
 
-let silentFallbackAudio: IosHtmlAudioElement | null = null;
+let silentFallbackAudio: HTMLAudioElement | null = null;
 let silentFallbackPlayPending = false;
 let silentFallbackPlayToken = 0;
 let cachedSilentWavDataUri: string | null = null;
@@ -177,7 +173,7 @@ function startSilentAudioFallback(): void {
   }
 
   if (!silentFallbackAudio) {
-    const el = document.createElement("audio") as IosHtmlAudioElement;
+    const el = document.createElement("audio");
     el.loop = true;
     el.preload = "auto";
     el.setAttribute("playsinline", "");
