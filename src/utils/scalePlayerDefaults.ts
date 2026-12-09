@@ -18,6 +18,7 @@ import { PLAY_TIME_SIGNATURES, SCALE_BY_ID } from "./musicTheory";
 import { createDefaultTuningConfig } from "./tunings";
 
 export const SCALE_PLAYER_STORAGE_KEY = "fretflow_scale_player_v1" as const;
+export const SCALE_PLAYER_SCHEMA_VERSION = 2 as const;
 
 export const DEFAULT_MIXER_STATE: MixerState = {
   chordsDb: 0,
@@ -43,6 +44,7 @@ export const DEFAULT_MIXER_STATE: MixerState = {
 
 export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
   return {
+    schemaVersion: SCALE_PLAYER_SCHEMA_VERSION,
     rootPc: 9, // A (matches A Major Ionian default & pairs nicely with 7-string Drop A!)
     scaleId: "ionian",
     jamScaleId: null,
@@ -55,7 +57,7 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
     bpm: 135,
     timeSignature: "4/4",
     beatSound: "click",
-    barsPerChord: 2,
+    barsPerChord: 1,
     activeProgressionId: "one-five",
     customProgressions: [],
     tuning: createDefaultTuningConfig(),
@@ -230,7 +232,20 @@ export function sanitizeScalePlayerState(
       ? (obj.display as Record<string, unknown>)
       : {};
 
+  const rawSchemaVersion =
+    typeof obj.schemaVersion === "number" && Number.isFinite(obj.schemaVersion)
+      ? Math.floor(obj.schemaVersion)
+      : 1;
+  const rawBarsPerChord = Math.round(
+    clamp(obj.barsPerChord, 1, 16, defaults.barsPerChord),
+  );
+  // v1 defaulted barsPerChord to 2; migrate existing v1 saves from 2 → 1 bar so
+  // chord progressions switch twice as fast while respecting future v2+ choices.
+  const barsPerChord =
+    rawSchemaVersion < 2 && rawBarsPerChord === 2 ? 1 : rawBarsPerChord;
+
   return {
+    schemaVersion: Math.max(SCALE_PLAYER_SCHEMA_VERSION, rawSchemaVersion),
     rootPc: Math.round(clamp(obj.rootPc, 0, 11, defaults.rootPc)) as PitchClass,
     scaleId:
       typeof obj.scaleId === "string" && SCALE_BY_ID.has(obj.scaleId)
@@ -263,7 +278,7 @@ export function sanitizeScalePlayerState(
     beatSound: VALID_BEAT_SOUNDS.has(obj.beatSound as BeatSoundMode)
       ? (obj.beatSound as BeatSoundMode)
       : defaults.beatSound,
-    barsPerChord: Math.round(clamp(obj.barsPerChord, 1, 16, defaults.barsPerChord)),
+    barsPerChord,
     activeProgressionId:
       typeof obj.activeProgressionId === "string" && obj.activeProgressionId
         ? obj.activeProgressionId

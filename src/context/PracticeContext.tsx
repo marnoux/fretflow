@@ -890,6 +890,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       writeSafeLocalStorage(scaleCacheKey, loaded.scalePlayerState);
       writeSafeLocalStorage(earCacheKey, loaded.earTrainerState);
 
+      if (loaded.migratedScalePlayer) {
+        queueUserStatePatch({ scale_player: loaded.scalePlayerState }, 200);
+      }
+
       setIsHydrating(false);
       setSyncStatus("synced");
       setStorageWarning(null);
@@ -915,7 +919,13 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         setStorageWarning(`Sync error: ${msg}`);
       }
     }
-  }, [earCacheKey, practiceCacheKey, scaleCacheKey, userId]);
+  }, [
+    earCacheKey,
+    practiceCacheKey,
+    queueUserStatePatch,
+    scaleCacheKey,
+    userId,
+  ]);
 
   useEffect(() => {
     void refreshFromServer();
