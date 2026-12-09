@@ -1,5 +1,13 @@
 import type { ReactNode } from "react";
-import { BookMarked, Download, Settings, Sun, WifiOff } from "lucide-react";
+import {
+  BookMarked,
+  Download,
+  Music2,
+  Settings,
+  Sun,
+  Timer,
+  WifiOff,
+} from "lucide-react";
 import type { MobileTab } from "../../types/practice";
 
 interface AppShellProps {
@@ -8,10 +16,12 @@ interface AppShellProps {
   canPromptInstall: boolean;
   storageWarning: string | null;
   activeMobileTab: MobileTab;
+  onSelectWorkspaceTab: (tab: MobileTab) => void;
   onPromptInstall: () => void;
   onOpenQuickLog: () => void;
   onOpenSettings: () => void;
   topBanner?: ReactNode;
+  playWorkspaceSlot: ReactNode;
   heroSlot: ReactNode;
   practiceMenuSlot: ReactNode;
   leftColumnSlot: ReactNode;
@@ -23,8 +33,10 @@ interface AppShellProps {
 
 /**
  * Responsive application shell:
- * - Desktop (lg+): Calm 2-column workspace (left: Timer + Tempo/Ladder; right: Projects + Polish + Riffs).
- * - Mobile (<lg): Single-screen tab switcher with thumb-zone bottom dock and safe-area padding.
+ * - Play mode: Full-width interactive Scale Player fretboard & chord deck.
+ * - Practice mode:
+ *   - Desktop (lg+): Calm 2-column workspace (left: Timer + Tempo/Ladder; right: Projects + Polish + Riffs).
+ *   - Mobile (<lg): Single-screen tab switcher with thumb-zone bottom dock and safe-area padding.
  */
 export function AppShell({
   isOnline,
@@ -32,10 +44,12 @@ export function AppShell({
   canPromptInstall,
   storageWarning,
   activeMobileTab,
+  onSelectWorkspaceTab,
   onPromptInstall,
   onOpenQuickLog,
   onOpenSettings,
   topBanner,
+  playWorkspaceSlot,
   heroSlot,
   practiceMenuSlot,
   leftColumnSlot,
@@ -44,11 +58,17 @@ export function AppShell({
   mobileRiffsSlot,
   mobileBottomDock,
 }: AppShellProps) {
+  const isPlayView = activeMobileTab === "play";
+
   return (
     <div className="min-h-dvh bg-zinc-950 text-zinc-100 overscroll-y-none flex flex-col">
       {/* Sticky calm header with top safe-area inset */}
       <header className="sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/90 backdrop-blur-md pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4 sm:px-6">
+        <div
+          className={`mx-auto flex h-14 items-center justify-between gap-2 px-4 sm:px-6 ${
+            isPlayView ? "max-w-7xl" : "max-w-6xl"
+          }`}
+        >
           <div className="flex items-center gap-2.5 min-w-0">
             <img
               src="/icon.svg"
@@ -82,6 +102,41 @@ export function AppShell({
               </span>
             )}
           </div>
+
+          {/* Primary Workspace Switcher (md+): Play (Scale Player) | Practice */}
+          <nav
+            aria-label="Primary workspace"
+            className="hidden md:inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/90 p-1"
+          >
+            <button
+              id="nav-desktop-play"
+              type="button"
+              onClick={() => onSelectWorkspaceTab("play")}
+              aria-current={isPlayView ? "page" : undefined}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors touch-manipulation ${
+                isPlayView
+                  ? "bg-zinc-800 text-emerald-300 shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-100"
+              }`}
+            >
+              <Music2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Play
+            </button>
+            <button
+              id="nav-desktop-practice"
+              type="button"
+              onClick={() => onSelectWorkspaceTab("practice")}
+              aria-current={!isPlayView ? "page" : undefined}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors touch-manipulation ${
+                !isPlayView
+                  ? "bg-zinc-800 text-amber-300 shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-100"
+              }`}
+            >
+              <Timer className="h-3.5 w-3.5" aria-hidden="true" />
+              Practice
+            </button>
+          </nav>
 
           <div className="flex items-center gap-1.5">
             {canPromptInstall && (
@@ -126,7 +181,13 @@ export function AppShell({
       </header>
 
       {/* Main Workspace */}
-      <main className="mx-auto w-full max-w-6xl flex-1 px-3.5 sm:px-6 pt-4 pb-36 lg:pb-10">
+      <main
+        className={`mx-auto w-full flex-1 px-3.5 sm:px-6 pt-4 ${
+          isPlayView
+            ? "max-w-7xl pb-28 md:pb-8"
+            : "max-w-6xl pb-36 lg:pb-10"
+        }`}
+      >
         {storageWarning && (
           <div
             role="status"
@@ -138,38 +199,48 @@ export function AppShell({
 
         {topBanner && <div className="mb-3.5">{topBanner}</div>}
 
-        {/* Desktop Layout (lg+): Full 2-column workspace */}
-        <div className="hidden lg:block space-y-5">
-          {heroSlot}
-          {practiceMenuSlot}
-          <div className="grid grid-cols-12 gap-5 items-start">
-            <div className="col-span-7 space-y-5">{leftColumnSlot}</div>
-            <div className="col-span-5 space-y-5">{rightColumnSlot}</div>
-          </div>
-        </div>
-
-        {/* Mobile Layout (<lg): Lightweight single-screen tab views */}
-        <div className="lg:hidden space-y-3.5">
-          {activeMobileTab === "practice" && (
-            <>
+        {isPlayView ? (
+          playWorkspaceSlot
+        ) : (
+          <>
+            {/* Desktop Layout (lg+): Full 2-column workspace */}
+            <div className="hidden lg:block space-y-5">
               {heroSlot}
-              <div className="space-y-3.5">{leftColumnSlot}</div>
-              <div className="pt-1">{practiceMenuSlot}</div>
-            </>
-          )}
+              {practiceMenuSlot}
+              <div className="grid grid-cols-12 gap-5 items-start">
+                <div className="col-span-7 space-y-5">{leftColumnSlot}</div>
+                <div className="col-span-5 space-y-5">{rightColumnSlot}</div>
+              </div>
+            </div>
 
-          {activeMobileTab === "projects" && (
-            <div className="space-y-3.5">{mobileProjectsSlot}</div>
-          )}
+            {/* Mobile Layout (<lg): Lightweight single-screen tab views */}
+            <div className="lg:hidden space-y-3.5">
+              {activeMobileTab === "practice" && (
+                <>
+                  {heroSlot}
+                  <div className="space-y-3.5">{leftColumnSlot}</div>
+                  <div className="pt-1">{practiceMenuSlot}</div>
+                </>
+              )}
 
-          {activeMobileTab === "riffs" && (
-            <div className="space-y-3.5">{mobileRiffsSlot}</div>
-          )}
-        </div>
+              {activeMobileTab === "projects" && (
+                <div className="space-y-3.5">{mobileProjectsSlot}</div>
+              )}
+
+              {activeMobileTab === "riffs" && (
+                <div className="space-y-3.5">{mobileRiffsSlot}</div>
+              )}
+            </div>
+          </>
+        )}
       </main>
 
-      {/* Fixed Thumb-Zone Bottom Dock on Mobile */}
-      <footer className="fixed inset-x-0 bottom-0 z-30 border-t border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md lg:hidden">
+      {/* Fixed Thumb-Zone Bottom Dock on Mobile (hidden on md+ in Play view so nothing is occluded) */}
+      <footer
+        className={`fixed inset-x-0 bottom-0 z-30 border-t border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md ${
+          isPlayView ? "md:hidden" : "lg:hidden"
+        }`}
+      >
         {mobileBottomDock}
       </footer>
     </div>

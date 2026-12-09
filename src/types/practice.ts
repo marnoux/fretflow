@@ -7,7 +7,7 @@ export type TempoMode = "click" | "groove";
 
 export type TimeSignature = "4/4" | "3/4" | "6/8";
 
-export type MobileTab = "practice" | "projects" | "riffs";
+export type MobileTab = "play" | "practice" | "projects" | "riffs";
 
 export interface PracticeLogEntry {
   id: string;

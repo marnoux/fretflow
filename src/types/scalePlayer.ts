@@ -1,0 +1,227 @@
+export type PitchClass = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11;
+
+export type ScaleCategoryId =
+  | "major"
+  | "melodic-minor"
+  | "harmonic-minor"
+  | "harmonic-major"
+  | "double-harmonic"
+  | "middle-eastern"
+  | "japanese"
+  | "exotic"
+  | "blues"
+  | "major-pentatonic"
+  | "minor-pentatonic"
+  | "symmetrical";
+
+export type FeelCategoryId =
+  | "bright-happy"
+  | "sad-moody"
+  | "bluesy-gritty"
+  | "dark-heavy"
+  | "jazz-colors"
+  | "exotic-cinematic";
+
+export interface ScaleDefinition {
+  id: string;
+  name: string;
+  shortName: string;
+  mood: string;
+  description: string;
+  category: ScaleCategoryId;
+  intervals: readonly number[]; // Semitones from root (0..11)
+  degreeLabels?: readonly string[]; // Optional custom degree labels
+  featured?: boolean;
+  progressionFamily: "major" | "minor" | "phrygian" | "dominant" | "exotic";
+}
+
+export type ChordVoicing = "drone" | "triad" | "seventh";
+export type CustomChordType = "bass" | "power" | "triad" | "seventh";
+export type BassMode = "none" | "static" | "follow";
+
+export type FretboardViewMode = "safe" | "all";
+export type FretboardLabelMode = "off" | "degrees" | "names" | "frets";
+export type TargetDegree = "1" | "3" | "5" | "7";
+
+export type PlayTimeSignature =
+  | "4/4"
+  | "3/4"
+  | "2/4"
+  | "5/4"
+  | "7/4"
+  | "6/8"
+  | "5/8"
+  | "7/8"
+  | "9/8"
+  | "11/8"
+  | "12/8"
+  | "13/8"
+  | "15/8"
+  | "21/8";
+
+export type BeatSoundMode = "click" | "groove-4-4" | "groove-6-8" | "groove-7-4";
+
+export type ChordSoundPreset = "default" | "pad" | "piano" | "guitar";
+export type FretboardSoundPreset = "piano" | "guitar";
+export type FretboardPalette = "classic" | "original" | "ember";
+
+export type StringCount = 4 | 5 | 6 | 7 | 8 | 9;
+
+export interface TuningPreset {
+  id: string;
+  name: string;
+  shortName: string;
+  stringCount: StringCount;
+  /** MIDI note numbers ordered from LOWEST string (thickest) to HIGHEST string (thinnest) */
+  midiNotes: readonly number[];
+  description?: string;
+}
+
+export interface TuningConfig {
+  stringCount: StringCount;
+  presetId: string; // preset id or "custom"
+  /** MIDI notes ordered LOWEST to HIGHEST string */
+  midiNotes: number[];
+  customSaved?: {
+    stringCount: StringCount;
+    midiNotes: number[];
+    label: string;
+  } | null;
+}
+
+export type ChordQuality =
+  | "bass"
+  | "power"
+  | "maj"
+  | "min"
+  | "dim"
+  | "aug"
+  | "sus2"
+  | "sus4"
+  | "maj7"
+  | "min7"
+  | "dom7"
+  | "min7b5"
+  | "dim7"
+  | "minMaj7"
+  | "maj7sharp5"
+  | "dom7b5"
+  | "dom7sharp5";
+
+export interface DiatonicChord {
+  degreeIndex: number; // 0..N-1
+  roman: string; // e.g. "I", "ii", "vii°"
+  rootPc: PitchClass;
+  rootName: string; // e.g. "A", "C♯"
+  symbol: string; // e.g. "A", "Bm", "G♯°", "Amaj7", "G♯ø7"
+  suffix: string; // e.g. "", "m", "°", "maj7", "m7", "7", "ø7"
+  quality: ChordQuality;
+  /** Pitch classes included in the active voicing */
+  pitchClasses: PitchClass[];
+  /** Always contains [1, 3, 5, 7] pitch classes for fretboard target/shape classification */
+  fullArpeggioPcs: {
+    root: PitchClass;
+    third: PitchClass | null;
+    fifth: PitchClass | null;
+    seventh: PitchClass | null;
+  };
+  noteNames: string[]; // Formatted chord tones e.g. ["A", "C♯", "E"]
+  /** MIDI notes voiced nicely around octave 3-4 for chord playback */
+  voicedMidi: number[];
+  /** Bass MIDI note around octave 2 */
+  bassMidi: number;
+}
+
+export interface ProgressionPreset {
+  id: string;
+  name: string;
+  /** Scale degree indices (0-based, e.g. 0 = I, 4 = V) */
+  degrees: number[];
+  romanLabel: string; // e.g. "I–V"
+  family: "major" | "minor" | "phrygian" | "dominant" | "exotic" | "any";
+}
+
+export interface CustomProgressionStep {
+  id: string;
+  /** Total beats this step occupies */
+  durationBeats: number;
+  /** If true, silence/rest */
+  isSilence?: boolean;
+  /** "in-scale" resolves relative to active root (or borrowed mode); "any" is absolute chord */
+  source: "in-scale" | "any";
+  /** For in-scale chords: mode/scale id (optional, defaults to current scale) */
+  borrowedScaleId?: string;
+  /** For in-scale chords: 0-based scale degree */
+  degreeIndex?: number;
+  /** For in-scale chords: chord voicing type override */
+  chordType?: CustomChordType;
+  /** For "any" chords: absolute root pitch class */
+  anyRootPc?: PitchClass;
+  /** For "any" chords: quality */
+  anyQuality?: ChordQuality;
+}
+
+export interface CustomProgression {
+  id: string;
+  name: string;
+  timeSignature: PlayTimeSignature;
+  loopBars: number;
+  steps: CustomProgressionStep[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MixerState {
+  /** Gain in dB (-36 to +6, default 0) */
+  chordsDb: number;
+  fretboardDb: number;
+  beatDb: number;
+  masterDb: number;
+  chordsMuted: boolean;
+  fretboardMuted: boolean;
+  beatMuted: boolean;
+  masterMuted: boolean;
+  chordSound: ChordSoundPreset;
+  fretboardSound: FretboardSoundPreset;
+  reverbMix: number; // 0..100 (default 40)
+  reverbDecay: number; // 0.3..4.0 seconds (default 1.6)
+  noteMixer: {
+    drone: number; // 0..100
+    root: number; // 0..100
+    third: number; // 0..100
+    fifth: number; // 0..100
+    seventh: number; // 0..100
+  };
+}
+
+export interface FretboardDisplaySettings {
+  leftHanded: boolean;
+  showFretPositionDots: boolean;
+  showNeckInlays: boolean;
+  palette: FretboardPalette;
+  colourByDegree: boolean;
+  moneyNotes: boolean;
+  showTips: boolean;
+}
+
+export interface ScalePlayerPersistedState {
+  rootPc: PitchClass;
+  scaleId: string;
+  jamScaleId: string | null;
+  fretboardView: FretboardViewMode;
+  labelMode: FretboardLabelMode;
+  targetDegree: TargetDegree;
+  neckLocked: boolean;
+  voicing: ChordVoicing;
+  bassMode: BassMode;
+  bpm: number;
+  timeSignature: PlayTimeSignature;
+  beatSound: BeatSoundMode;
+  barsPerChord: number;
+  activeProgressionId: string; // preset id, custom progression id, or "auto"
+  customProgressions: CustomProgression[];
+  tuning: TuningConfig;
+  mixer: MixerState;
+  display: FretboardDisplaySettings;
+  hasDismissedStartTip: boolean;
+}

@@ -22,6 +22,7 @@ import { RiffCaptureBar } from "./components/memory/RiffCaptureBar";
 import { BottomPracticeBar } from "./components/mobile/BottomPracticeBar";
 import { MobileTabNav } from "./components/mobile/MobileTabNav";
 import { InstallPromptBanner } from "./components/mobile/InstallPromptBanner";
+import { ScalePlayerView } from "./components/play/ScalePlayerView";
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -47,7 +48,8 @@ export default function App() {
     importStateJson,
   } = usePractice();
 
-  const [activeMobileTab, setActiveMobileTab] = useState<MobileTab>("practice");
+  const [activeMobileTab, setActiveMobileTab] = useState<MobileTab>("play");
+  const [isPlayAudioActive, setIsPlayAudioActive] = useState(false);
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [quickLogDuration, setQuickLogDuration] = useState(0);
@@ -121,9 +123,12 @@ export default function App() {
 
   const pwa = usePwaInstall();
 
-  // Keep screen awake whenever practicing (timer, metronome, or recording active)
+  // Keep screen awake whenever practicing (timer, metronome, recording, or scale player active)
   const { isLocked: isWakeLocked } = useWakeLock(
-    timer.isRunning || metronome.isPlaying || recorder.isRecording,
+    timer.isRunning ||
+      metronome.isPlaying ||
+      recorder.isRecording ||
+      isPlayAudioActive,
   );
 
   /**
@@ -214,8 +219,12 @@ export default function App() {
     setIsQuickLogOpen(true);
   }, [metronome, timer]);
 
-  // Desktop keyboard shortcuts (disabled while typing or while any modal/drawer is open)
+  // Desktop keyboard shortcuts for Practice workspace (disabled while in Play view, typing, or modal open)
   useEffect(() => {
+    if (activeMobileTab === "play") {
+      return;
+    }
+
     const handleKeyDown = (event: KeyboardEvent) => {
       if (
         isQuickLogOpen ||
@@ -251,6 +260,7 @@ export default function App() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
+    activeMobileTab,
     isQuickLogOpen,
     isSettingsOpen,
     metronome,
@@ -433,6 +443,7 @@ export default function App() {
         canPromptInstall={pwa.canPromptInstall}
         storageWarning={storageWarning}
         activeMobileTab={activeMobileTab}
+        onSelectWorkspaceTab={setActiveMobileTab}
         onPromptInstall={() => void pwa.promptInstall()}
         onOpenQuickLog={handleOpenQuickLog}
         onOpenSettings={() => setIsSettingsOpen(true)}
@@ -443,6 +454,16 @@ export default function App() {
             isDismissed={pwa.isDismissed}
             onPromptInstall={() => void pwa.promptInstall()}
             onDismiss={pwa.dismissBanner}
+          />
+        }
+        playWorkspaceSlot={
+          <ScalePlayerView
+            isActive={activeMobileTab === "play"}
+            disableShortcuts={
+              isQuickLogOpen || isSettingsOpen || timer.showHyperfocusModal
+            }
+            globalMasterVolume={state.preferences.masterVolume}
+            onAudioActiveChange={setIsPlayAudioActive}
           />
         }
         heroSlot={heroNode}
@@ -469,18 +490,20 @@ export default function App() {
         }
         mobileBottomDock={
           <>
-            <BottomPracticeBar
-              isTempoPlaying={metronome.isPlaying}
-              bpm={metronome.bpm}
-              cleanStreak={metronome.cleanStreak}
-              repsRequired={state.preferences.bpmLadderRepsRequired}
-              isRecording={recorder.isRecording}
-              recordingSeconds={recorder.recordingSeconds}
-              onToggleTempo={metronome.togglePlay}
-              onClean={metronome.recordClean}
-              onMiss={metronome.recordMiss}
-              onToggleRecord={recorder.toggleRecording}
-            />
+            {activeMobileTab !== "play" && (
+              <BottomPracticeBar
+                isTempoPlaying={metronome.isPlaying}
+                bpm={metronome.bpm}
+                cleanStreak={metronome.cleanStreak}
+                repsRequired={state.preferences.bpmLadderRepsRequired}
+                isRecording={recorder.isRecording}
+                recordingSeconds={recorder.recordingSeconds}
+                onToggleTempo={metronome.togglePlay}
+                onClean={metronome.recordClean}
+                onMiss={metronome.recordMiss}
+                onToggleRecord={recorder.toggleRecording}
+              />
+            )}
             <MobileTabNav
               activeTab={activeMobileTab}
               onSelectTab={setActiveMobileTab}

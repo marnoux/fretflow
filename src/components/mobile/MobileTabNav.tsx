@@ -1,4 +1,4 @@
-import { FolderKanban, Mic, Timer } from "lucide-react";
+import { FolderKanban, Mic, Music2, Timer } from "lucide-react";
 import type { MobileTab } from "../../types/practice";
 
 interface MobileTabNavProps {
@@ -20,6 +20,7 @@ export function MobileTabNav({
     badge?: number;
     icon: typeof Timer;
   }[] = [
+    { id: "play", label: "Play", icon: Music2 },
     { id: "practice", label: "Practice", icon: Timer },
     {
       id: "projects",
@@ -33,7 +34,7 @@ export function MobileTabNav({
   return (
     <nav
       aria-label="Mobile workspace sections"
-      className="grid grid-cols-3 border-t border-zinc-800/80 px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+      className="grid grid-cols-4 border-t border-zinc-800/80 px-2 pt-1 pb-[max(0.35rem,env(safe-area-inset-bottom))]"
     >
       {tabs.map((tab) => {
         const Icon = tab.icon;
