@@ -1,5 +1,10 @@
 import type { PitchClass } from "../types/scalePlayer";
 import type {
+  CircleOfFifthsDirection,
+  CircleOfFifthsKeyQuality,
+  CircleOfFifthsPersistedState,
+  CircleOfFifthsPoolFilter,
+  CircleOfFifthsSettings,
   CommutePersistedState,
   DegreeStatRecord,
   DroneMode,
@@ -91,6 +96,83 @@ export function sanitizeCommuteState(raw: unknown): CommutePersistedState {
   };
 }
 
+export const DEFAULT_CIRCLE_OF_FIFTHS_SETTINGS: CircleOfFifthsSettings = {
+  pool: "all",
+  quality: "major",
+  direction: "key-to-sig",
+  thinkSeconds: 3,
+  speakAccidentals: false,
+  playChordCue: true,
+  includeSevenAccidentals: true,
+};
+
+export function createDefaultCircleOfFifthsState(): CircleOfFifthsPersistedState {
+  return {
+    settings: { ...DEFAULT_CIRCLE_OF_FIFTHS_SETTINGS },
+    promptsHeard: 0,
+  };
+}
+
+const VALID_COF_POOLS = new Set<CircleOfFifthsPoolFilter>([
+  "sharps",
+  "flats",
+  "all",
+]);
+const VALID_COF_QUALITIES = new Set<CircleOfFifthsKeyQuality>([
+  "major",
+  "minor",
+  "both",
+]);
+const VALID_COF_DIRECTIONS = new Set<CircleOfFifthsDirection>([
+  "key-to-sig",
+  "sig-to-key",
+  "mixed",
+]);
+
+export function sanitizeCircleOfFifthsState(
+  raw: unknown,
+): CircleOfFifthsPersistedState {
+  const base = createDefaultCircleOfFifthsState();
+  if (!raw || typeof raw !== "object") return base;
+  const obj = raw as Record<string, unknown>;
+  const s =
+    obj.settings && typeof obj.settings === "object"
+      ? (obj.settings as Record<string, unknown>)
+      : {};
+
+  return {
+    settings: {
+      pool: VALID_COF_POOLS.has(s.pool as CircleOfFifthsPoolFilter)
+        ? (s.pool as CircleOfFifthsPoolFilter)
+        : base.settings.pool,
+      quality: VALID_COF_QUALITIES.has(s.quality as CircleOfFifthsKeyQuality)
+        ? (s.quality as CircleOfFifthsKeyQuality)
+        : base.settings.quality,
+      direction: VALID_COF_DIRECTIONS.has(
+        s.direction as CircleOfFifthsDirection,
+      )
+        ? (s.direction as CircleOfFifthsDirection)
+        : base.settings.direction,
+      thinkSeconds: Math.round(
+        clamp(s.thinkSeconds, 2, 6, base.settings.thinkSeconds),
+      ),
+      speakAccidentals:
+        typeof s.speakAccidentals === "boolean"
+          ? s.speakAccidentals
+          : base.settings.speakAccidentals,
+      playChordCue:
+        typeof s.playChordCue === "boolean"
+          ? s.playChordCue
+          : base.settings.playChordCue,
+      includeSevenAccidentals:
+        typeof s.includeSevenAccidentals === "boolean"
+          ? s.includeSevenAccidentals
+          : base.settings.includeSevenAccidentals,
+    },
+    promptsHeard: Math.round(clamp(obj.promptsHeard, 0, 1000000, 0)),
+  };
+}
+
 export function createDefaultEarTrainerState(): EarTrainerPersistedState {
   return {
     schemaVersion: 1,
@@ -114,6 +196,7 @@ export function createDefaultEarTrainerState(): EarTrainerPersistedState {
     recentSessions: [],
     noteTrainer: createDefaultNoteTrainerState(),
     commute: createDefaultCommuteState(),
+    circleOfFifths: createDefaultCircleOfFifthsState(),
   };
 }
 
@@ -387,5 +470,6 @@ export function sanitizeEarTrainerState(
     recentSessions,
     noteTrainer: sanitizeNoteTrainerState(obj.noteTrainer),
     commute: sanitizeCommuteState(obj.commute),
+    circleOfFifths: sanitizeCircleOfFifthsState(obj.circleOfFifths),
   };
 }

@@ -141,6 +141,25 @@ export interface CommutePersistedState {
   bestFingerTapBpm: number;
 }
 
+export type CircleOfFifthsPoolFilter = "sharps" | "flats" | "all";
+export type CircleOfFifthsKeyQuality = "major" | "minor" | "both";
+export type CircleOfFifthsDirection = "key-to-sig" | "sig-to-key" | "mixed";
+
+export interface CircleOfFifthsSettings {
+  pool: CircleOfFifthsPoolFilter;
+  quality: CircleOfFifthsKeyQuality;
+  direction: CircleOfFifthsDirection;
+  thinkSeconds: number; // 2..6
+  speakAccidentals: boolean;
+  playChordCue: boolean;
+  includeSevenAccidentals: boolean;
+}
+
+export interface CircleOfFifthsPersistedState {
+  settings: CircleOfFifthsSettings;
+  promptsHeard: number;
+}
+
 export interface EarTrainerPersistedState {
   schemaVersion: 1;
   settings: EarTrainerSettings;
@@ -158,4 +177,6 @@ export interface EarTrainerPersistedState {
   noteTrainer?: NoteTrainerPersistedState;
   /** Away-from-guitar Commute Companion persisted progress */
   commute?: CommutePersistedState;
+  /** Hands-free Circle of Fifths Pocket Trainer settings & progress */
+  circleOfFifths?: CircleOfFifthsPersistedState;
 }

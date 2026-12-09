@@ -416,7 +416,8 @@ export function SettingsModal({
                 </div>
                 <p className="mt-1 text-xs leading-relaxed text-zinc-400">
                   Pre-generated studio voice clips played through Web Audio for
-                  Closed-Eye Viz, Ear Trainer Pocket Mode, and Micro-Sprints.
+                  Circle of Fifths, Ear Trainer Pocket Mode, Closed-Eye Viz, and
+                  Micro-Sprints.
                 </p>
                 {voiceCache?.cacheSupported && (
                   <p className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">

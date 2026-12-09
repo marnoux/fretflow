@@ -63,7 +63,7 @@ export default defineConfig({
             options: {
               cacheName: "fretflow-voice-pack-v2",
               expiration: {
-                maxEntries: 200,
+                maxEntries: 300,
                 maxAgeSeconds: 60 * 60 * 24 * 365,
               },
               cacheableResponse: {
