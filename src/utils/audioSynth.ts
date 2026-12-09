@@ -1,4 +1,8 @@
 import type { TimeSignature } from "../types/practice";
+import {
+  ensurePlaybackAudioSession,
+  registerAudioContext,
+} from "./iosAudioSession";
 
 /**
  * Pure Web Audio API synthesis for zero-latency, 100% offline click and drum groove.
@@ -33,7 +37,10 @@ export function createAudioContext(): AudioContext | null {
   if (!Ctor) {
     return null;
   }
-  return new Ctor();
+  // Declare playback session before instantiating AudioContext so iOS WebKit
+  // binds it to AVAudioSessionCategoryPlayback instead of silent-switch-muted Ambient.
+  ensurePlaybackAudioSession();
+  return registerAudioContext(new Ctor());
 }
 
 /**

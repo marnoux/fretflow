@@ -1,4 +1,5 @@
 import { createAudioContext, scheduleClickSound } from "./audioSynth";
+import { unlockAudioContext } from "./iosAudioSession";
 import { midiToFrequency } from "./tunings";
 
 interface MetronomeCallbacks {
@@ -51,10 +52,7 @@ export class NoteTrainerAudioEngine {
       this.masterGain = masterGain;
     }
 
-    if (this.ctx.state === "suspended") {
-      void this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
+    return unlockAudioContext(this.ctx);
   }
 
   public setMasterVolume(volume: number): void {

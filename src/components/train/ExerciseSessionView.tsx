@@ -1567,7 +1567,10 @@ export function ExerciseSessionView({
         return (
           <button
             type="button"
-            onClick={() => void voice.startListening()}
+            onClick={() => {
+              audioEngine.unlock();
+              void voice.startListening();
+            }}
             className="flex flex-col items-center justify-center gap-1.5 rounded-full px-4 py-4 text-zinc-100 transition-transform hover:scale-105 active:scale-95 touch-manipulation"
           >
             <span className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-purple-400/45 bg-purple-500/20 text-purple-200 shadow-[0_0_24px_rgba(168,85,247,0.28)]">

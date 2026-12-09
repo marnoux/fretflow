@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import type { ActiveProject, RiffClipMetadata } from "../../types/practice";
 import { formatClock } from "../../hooks/useVisualTimer";
+import { ensurePlaybackAudioSession } from "../../utils/iosAudioSession";
 
 interface RiffCaptureBarProps {
   clips: RiffClipMetadata[];
@@ -69,6 +70,7 @@ function InlineClipPlayer({
     if (playing) {
       el.pause();
     } else {
+      ensurePlaybackAudioSession({ fromUserGesture: true });
       void el.play().catch(() => {
         setPlaying(false);
       });
