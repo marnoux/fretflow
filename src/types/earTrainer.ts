@@ -1,4 +1,5 @@
 import type { PitchClass } from "./scalePlayer";
+import type { NoteTrainerPersistedState } from "./noteTrainer";
 
 export const EAR_TRAINER_STORAGE_KEY = "fretflow_ear_trainer_v1" as const;
 
@@ -142,4 +143,6 @@ export interface EarTrainerPersistedState {
   >;
   pocketPromptsHeard: number;
   recentSessions: TrainingSessionRecord[];
+  /** Fretboard Note Trainer persisted state & per-string/per-note mastery */
+  noteTrainer?: NoteTrainerPersistedState;
 }

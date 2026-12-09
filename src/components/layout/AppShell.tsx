@@ -264,11 +264,9 @@ export function AppShell({
       {/* Main Workspace */}
       <main
         className={`mx-auto w-full flex-1 px-3.5 sm:px-6 pt-4 ${
-          isPlayView
+          isPlayView || isTrainView
             ? "max-w-7xl pb-28 md:pb-8"
-            : isTrainView
-              ? "max-w-6xl pb-28 md:pb-8"
-              : "max-w-6xl pb-36 lg:pb-10"
+            : "max-w-6xl pb-36 lg:pb-10"
         }`}
       >
         {storageWarning && (

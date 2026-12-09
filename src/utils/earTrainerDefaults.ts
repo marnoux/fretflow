@@ -16,6 +16,10 @@ import type {
   TrainingSessionRecord,
 } from "../types/earTrainer";
 import { CHROMATIC_DEGREES } from "./earTrainerTheory";
+import {
+  createDefaultNoteTrainerState,
+  sanitizeNoteTrainerState,
+} from "./noteTrainerDefaults";
 
 export const DEFAULT_EAR_TRAINER_SETTINGS: EarTrainerSettings = {
   instrument: "warm",
@@ -81,6 +85,7 @@ export function createDefaultEarTrainerState(): EarTrainerPersistedState {
     },
     pocketPromptsHeard: 0,
     recentSessions: [],
+    noteTrainer: createDefaultNoteTrainerState(),
   };
 }
 
@@ -343,5 +348,6 @@ export function sanitizeEarTrainerState(
       clamp(obj.pocketPromptsHeard, 0, 1000000, 0),
     ),
     recentSessions,
+    noteTrainer: sanitizeNoteTrainerState(obj.noteTrainer),
   };
 }

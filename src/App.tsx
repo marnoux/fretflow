@@ -25,7 +25,7 @@ import { BottomPracticeBar } from "./components/mobile/BottomPracticeBar";
 import { MobileTabNav } from "./components/mobile/MobileTabNav";
 import { InstallPromptBanner } from "./components/mobile/InstallPromptBanner";
 import { ScalePlayerView } from "./components/play/ScalePlayerView";
-import { EarTrainerView } from "./components/train/EarTrainerView";
+import { TrainWorkspaceView } from "./components/train/TrainWorkspaceView";
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -498,21 +498,26 @@ function AuthenticatedApp() {
           />
         }
         trainWorkspaceSlot={
-          <EarTrainerView
+          <TrainWorkspaceView
             isActive={activeMobileTab === "train"}
             disableShortcuts={
               isQuickLogOpen || isSettingsOpen || timer.showHyperfocusModal
             }
             globalMasterVolume={state.preferences.masterVolume}
             onAudioActiveChange={setIsTrainAudioActive}
-            onLogEarTrainingSession={({ section, durationSeconds, note }) => {
+            onLogTrainingSession={({
+              section,
+              durationSeconds,
+              cleanBpm,
+              note,
+            }) => {
               dispatch({
                 type: "ADD_LOG",
                 payload: {
                   projectId: null,
                   bucket: "theory",
                   section,
-                  cleanBpm: null,
+                  cleanBpm: cleanBpm ?? null,
                   durationSeconds,
                   note,
                 },
