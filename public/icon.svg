@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#09090b" />
+  <!-- Subtle outer timer track -->
+  <circle
+    cx="256"
+    cy="256"
+    r="182"
+    stroke="#27272a"
+    stroke-width="20"
+  />
+  <!-- Calm teal progress arc -->
+  <path
+    d="M 256 74 A 182 182 0 1 1 98.4 347"
+    stroke="#2dd4bf"
+    stroke-width="20"
+    stroke-linecap="round"
+  />
+  <!-- Rounded guitar pick silhouette -->
+  <path
+    d="M 256 138 C 322 138 358 176 354 236 C 350 294 302 356 256 382 C 210 356 162 294 158 236 C 154 176 190 138 256 138 Z"
+    fill="#18181b"
+    stroke="#f59e0b"
+    stroke-width="14"
+    stroke-linejoin="round"
+  />
+  <!-- Three minimalist fret/ladder bars inside the pick -->
+  <line x1="214" y1="214" x2="298" y2="214" stroke="#f59e0b" stroke-width="12" stroke-linecap="round" />
+  <line x1="224" y1="252" x2="288" y2="252" stroke="#2dd4bf" stroke-width="12" stroke-linecap="round" />
+  <circle cx="256" cy="296" r="14" fill="#fbbf24" />
+</svg>

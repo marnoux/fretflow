@@ -1,0 +1,404 @@
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import {
+  Download,
+  Keyboard,
+  Share,
+  Smartphone,
+  Upload,
+  Volume2,
+  X,
+} from "lucide-react";
+import type { UserPreferences } from "../../types/practice";
+
+interface SettingsModalProps {
+  isOpen: boolean;
+  preferences: UserPreferences;
+  canPromptInstall: boolean;
+  showIosTip: boolean;
+  isStandalone: boolean;
+  onClose: () => void;
+  onUpdatePreferences: (partial: Partial<UserPreferences>) => void;
+  onExportJson: () => string;
+  onImportJson: (jsonText: string) => { ok: boolean; message: string };
+  onPromptInstall: () => void;
+}
+
+const HYPERFOCUS_OPTIONS = [
+  { label: "Off", minutes: 0 },
+  { label: "30m", minutes: 30 },
+  { label: "35m", minutes: 35 },
+  { label: "40m", minutes: 40 },
+  { label: "45m", minutes: 45 },
+] as const;
+
+const STEP_OPTIONS = [2, 5, 10] as const;
+const REPS_OPTIONS = [2, 3, 4, 5] as const;
+
+export function SettingsModal({
+  isOpen,
+  preferences,
+  canPromptInstall,
+  showIosTip,
+  isStandalone,
+  onClose,
+  onUpdatePreferences,
+  onExportJson,
+  onImportJson,
+  onPromptInstall,
+}: SettingsModalProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [importStatus, setImportStatus] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    setImportStatus(null);
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleEsc);
+    return () => window.removeEventListener("keydown", handleEsc);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) {
+    return null;
+  }
+
+  const handleExport = () => {
+    const json = onExportJson();
+    const blob = new Blob([json], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `fretflow-backup-${dateStamp}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setImportStatus({
+      ok: true,
+      message: "Backup downloaded as JSON.",
+    });
+  };
+
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) {
+      return;
+    }
+    try {
+      const text = await file.text();
+      const result = onImportJson(text);
+      setImportStatus(result);
+    } catch {
+      setImportStatus({
+        ok: false,
+        message: "Could not read the selected file.",
+      });
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-zinc-950/80 backdrop-blur-sm sm:p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          onClose();
+        }
+      }}
+    >
+      <div className="w-full max-w-lg rounded-t-2xl sm:rounded-2xl border border-zinc-800 bg-zinc-900 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl max-h-[88dvh] overflow-y-auto animate-slide-up">
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id="settings-modal-title"
+            className="text-base font-semibold text-zinc-100"
+          >
+            Practice Preferences &amp; Backup
+          </h2>
+          <button
+            id="btn-close-settings"
+            type="button"
+            onClick={onClose}
+            aria-label="Close settings"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-5 space-y-5">
+          {/* Hyperfocus guardrail interval */}
+          <div>
+            <p className="text-xs font-medium text-zinc-200">
+              Hyperfocus Check-In Interval
+            </p>
+            <p className="mt-0.5 text-xs text-zinc-400">
+              Gentle reminder to stretch wrists &amp; hydrate across sprints.
+            </p>
+            <div className="mt-2.5 grid grid-cols-5 gap-1.5">
+              {HYPERFOCUS_OPTIONS.map((opt) => {
+                const selected =
+                  preferences.hyperfocusCheckInMinutes === opt.minutes;
+                return (
+                  <button
+                    key={opt.label}
+                    type="button"
+                    onClick={() =>
+                      onUpdatePreferences({
+                        hyperfocusCheckInMinutes: opt.minutes,
+                      })
+                    }
+                    className={`min-h-10 rounded-xl border text-xs font-medium tabular-nums transition-colors ${
+                      selected
+                        ? "border-teal-400/60 bg-teal-400/15 text-teal-200"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* BPM Ladder settings */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                BPM Ladder Step
+              </p>
+              <div className="mt-2 grid grid-cols-3 gap-1.5">
+                {STEP_OPTIONS.map((step) => {
+                  const selected = preferences.bpmLadderStep === step;
+                  return (
+                    <button
+                      key={step}
+                      type="button"
+                      onClick={() =>
+                        onUpdatePreferences({ bpmLadderStep: step })
+                      }
+                      className={`min-h-10 rounded-xl border text-xs font-medium tabular-nums transition-colors ${
+                        selected
+                          ? "border-amber-400/60 bg-amber-400/15 text-amber-200"
+                          : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      ±{step}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs font-medium text-zinc-200">
+                Clean Reps to Level Up
+              </p>
+              <div className="mt-2 grid grid-cols-4 gap-1.5">
+                {REPS_OPTIONS.map((reps) => {
+                  const selected = preferences.bpmLadderRepsRequired === reps;
+                  return (
+                    <button
+                      key={reps}
+                      type="button"
+                      onClick={() =>
+                        onUpdatePreferences({ bpmLadderRepsRequired: reps })
+                      }
+                      className={`min-h-10 rounded-xl border text-xs font-medium tabular-nums transition-colors ${
+                        selected
+                          ? "border-teal-400/60 bg-teal-400/15 text-teal-200"
+                          : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {reps}x
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Master Volume */}
+          <div>
+            <div className="flex items-center justify-between">
+              <label
+                htmlFor="slider-master-volume"
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-200"
+              >
+                <Volume2
+                  className="h-3.5 w-3.5 text-zinc-400"
+                  aria-hidden="true"
+                />
+                Master Audio Volume
+              </label>
+              <span className="font-mono text-xs text-zinc-400 tabular-nums">
+                {Math.round(preferences.masterVolume * 100)}%
+              </span>
+            </div>
+            <input
+              id="slider-master-volume"
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={preferences.masterVolume}
+              onChange={(e) =>
+                onUpdatePreferences({ masterVolume: Number(e.target.value) })
+              }
+              className="calm-slider mt-2 w-full"
+            />
+          </div>
+
+          {/* Export / Import JSON */}
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+            <p className="text-xs font-semibold text-zinc-100">
+              Backup &amp; Migrate Data (JSON)
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+              Everything stays local on your device with no login. Export a JSON
+              backup anytime — especially handy on iOS when moving from Safari
+              to an installed Home Screen app.
+            </p>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                id="btn-export-json"
+                type="button"
+                onClick={handleExport}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-zinc-100 px-3.5 py-2 text-xs font-semibold text-zinc-950 transition-colors hover:bg-white touch-manipulation"
+              >
+                <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                Export JSON
+              </button>
+
+              <button
+                id="btn-import-json"
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800 touch-manipulation"
+              >
+                <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                Import JSON
+              </button>
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+            </div>
+
+            {importStatus && (
+              <p
+                className={`mt-2.5 text-xs ${
+                  importStatus.ok ? "text-teal-300" : "text-amber-300"
+                }`}
+              >
+                {importStatus.message}
+              </p>
+            )}
+          </div>
+
+          {/* Install guidance */}
+          {(canPromptInstall || showIosTip || isStandalone) && (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+              <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+                {showIosTip ? (
+                  <Share
+                    className="h-3.5 w-3.5 text-teal-400"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Smartphone
+                    className="h-3.5 w-3.5 text-teal-400"
+                    aria-hidden="true"
+                  />
+                )}
+                <span>Offline App Installation</span>
+              </div>
+
+              {isStandalone ? (
+                <p className="mt-1 text-xs text-teal-300">
+                  Running as an installed standalone PWA — offline ready.
+                </p>
+              ) : canPromptInstall ? (
+                <div className="mt-2 flex items-center justify-between gap-3">
+                  <p className="text-xs text-zinc-400">
+                    Install to your home screen or desktop for instant offline
+                    access.
+                  </p>
+                  <button
+                    id="btn-settings-install-app"
+                    type="button"
+                    onClick={onPromptInstall}
+                    className="shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-amber-300"
+                  >
+                    Install App
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-1 text-xs text-zinc-400">
+                  Tap <span className="font-medium text-zinc-200">Share</span> →{" "}
+                  <span className="font-medium text-zinc-200">
+                    Add to Home Screen
+                  </span>{" "}
+                  for full-screen offline use.
+                </p>
+              )}
+            </div>
+          )}
+
+          {/* Desktop keyboard shortcuts */}
+          <div className="hidden sm:block rounded-xl border border-zinc-800/80 bg-zinc-950/50 p-3.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-zinc-300">
+              <Keyboard
+                className="h-3.5 w-3.5 text-zinc-400"
+                aria-hidden="true"
+              />
+              <span>Desktop Keyboard Shortcuts</span>
+            </div>
+            <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs text-zinc-400">
+              <div className="flex items-center justify-between rounded-lg bg-zinc-900/80 px-2.5 py-1.5">
+                <span>Play / Pause Tempo</span>
+                <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  Space
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-zinc-900/80 px-2.5 py-1.5">
+                <span>Log Clean Rep</span>
+                <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  C
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-zinc-900/80 px-2.5 py-1.5">
+                <span>Log Miss Rep</span>
+                <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  M
+                </kbd>
+              </div>
+              <div className="flex items-center justify-between rounded-lg bg-zinc-900/80 px-2.5 py-1.5">
+                <span>Record / Stop Riff</span>
+                <kbd className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  R
+                </kbd>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
