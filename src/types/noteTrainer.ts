@@ -3,7 +3,7 @@ import type { MasteryFlames } from "./earTrainer";
 
 export type NoteTrainerMode = "guided" | "blind" | "mic";
 
-export type NoteTrainerSubView = "drill" | "mastery";
+export type NoteTrainerSubView = "drill" | "hunt" | "mastery";
 
 export type FretRangePreset =
   | "1-12"
@@ -77,6 +77,8 @@ export interface NoteTrainerPersistedState {
   totalHits: number;
   totalAttempts: number;
   bestStreak: number;
+  bestNoteHuntHits?: number;
+  bestNoteHuntSweeps?: number;
   recentSessions: NoteTrainerSessionRecord[];
 }
 

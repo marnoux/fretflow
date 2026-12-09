@@ -46,6 +46,9 @@ interface NoteTrainerFretboardProps {
   revealAnswer?: boolean;
   /** Latest tap / lock flash feedback */
   tapFlash?: FretTapFlash | null;
+  /** Persistent emerald found markers (keyed `${stringIndex}:${fret}`) for 60s Note Hunt */
+  foundCells?: ReadonlySet<string>;
+  foundLabel?: string;
   /** Live pitch-detected MIDI note in Mic mode */
   detectedMidi?: number | null;
   detectedPc?: PitchClass | null;
@@ -70,6 +73,8 @@ export function NoteTrainerFretboard({
   activePrompt,
   revealAnswer = false,
   tapFlash = null,
+  foundCells,
+  foundLabel,
   detectedMidi = null,
   detectedPc = null,
   showDetectedOnNeck = false,
@@ -507,6 +512,13 @@ export function NoteTrainerFretboard({
                             markerClass =
                               "border-amber-300 bg-amber-400/25 text-amber-100 ring-2 ring-amber-300/70 shadow-[0_0_14px_rgba(251,191,36,0.55)]";
                           }
+                        } else if (
+                          foundCells?.has(`${str.stringIndex}:${fret}`)
+                        ) {
+                          showMarker = true;
+                          markerLabel = foundLabel ?? cellNoteLabel;
+                          markerClass =
+                            "border-emerald-400 bg-emerald-500/30 text-emerald-100 ring-1 ring-emerald-400/70 shadow-[0_0_12px_rgba(52,211,153,0.45)]";
                         } else if (mode === "guided") {
                           if (isExactPrimaryTarget) {
                             showMarker = true;

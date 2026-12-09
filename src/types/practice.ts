@@ -1,9 +1,29 @@
+import type { MetalGrooveId } from "../utils/metalGrooves";
+
 export const STORAGE_KEY = "adhd_guitar_app_v1" as const;
 export const MAX_PINNED_PROJECTS = 3 as const;
 
 export type PracticeBucket = "mechanics" | "repertoire" | "theory" | "freeplay";
 
 export type TempoMode = "click" | "groove";
+
+export type PracticeGrooveStyle = "rock-pocket" | MetalGrooveId;
+
+export interface SpeedBurstConfig {
+  enabled: boolean;
+  baseBars: number; // default 2
+  burstBars: number; // default 1
+  burstDeltaBpm: number; // default 25
+}
+
+export interface SpeedBurstLiveStatus {
+  phase: "base" | "burst";
+  barInPhase: number;
+  totalBarsInPhase: number;
+  effectiveBpm: number;
+  burstImminent: boolean;
+  cyclesCompleted: number;
+}
 
 export type TimeSignature = "4/4" | "3/4" | "6/8";
 

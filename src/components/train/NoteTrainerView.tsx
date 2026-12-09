@@ -26,9 +26,11 @@ import {
   Sparkles,
   Square,
   Target,
+  Timer,
   Volume2,
   VolumeX,
 } from "lucide-react";
+import type { PitchClass } from "../../types/scalePlayer";
 import type {
   BeatsPerItem,
   FretRangePreset,
@@ -69,6 +71,7 @@ import {
   type FretTapFlash,
 } from "./NoteTrainerFretboard";
 import { NoteTrainerMasteryView } from "./NoteTrainerMasteryView";
+import { SixtySecondNoteHuntView } from "./SixtySecondNoteHuntView";
 
 const HOLD_LOCK_MS = 180;
 const MIC_COOLDOWN_MS = 520;
@@ -77,6 +80,7 @@ interface NoteTrainerViewProps {
   isActive: boolean;
   disableShortcuts: boolean;
   globalMasterVolume: number;
+  initialHuntRequest?: { targetPc: PitchClass; nonce: number } | null;
   onAudioActiveChange?: (active: boolean) => void;
   onLogNoteTrainingSession?: (payload: {
     section: string;
@@ -101,6 +105,7 @@ export function NoteTrainerView({
   isActive,
   disableShortcuts,
   globalMasterVolume,
+  initialHuntRequest = null,
   onAudioActiveChange,
   onLogNoteTrainingSession,
 }: NoteTrainerViewProps) {
@@ -174,6 +179,14 @@ export function NoteTrainerView({
 
   // UI Sub-views & ephemeral session state
   const [subView, setSubView] = useState<NoteTrainerSubView>("drill");
+  const [huntAudioActive, setHuntAudioActive] = useState(false);
+
+  // Switch directly to 60s Note Hunt when launched from Practice Creative Constraint Roller
+  useEffect(() => {
+    if (initialHuntRequest) {
+      setSubView("hunt");
+    }
+  }, [initialHuntRequest]);
   const [isTuningMenuOpen, setIsTuningMenuOpen] = useState(false);
   const [weakSpotBias, setWeakSpotBias] = useState(false);
 
@@ -364,10 +377,12 @@ export function NoteTrainerView({
     preferFlats: activePrompt?.preferFlats ?? settings.includeFlats,
   });
 
-  // Notify AppShell wake lock whenever metronome OR mic is active
+  // Notify AppShell wake lock whenever metronome OR mic OR 60s hunt is active
   useEffect(() => {
-    onAudioActiveChange?.(isActive && (isPlaying || pitch.isListening));
-  }, [isActive, isPlaying, pitch.isListening, onAudioActiveChange]);
+    onAudioActiveChange?.(
+      isActive && (isPlaying || pitch.isListening || huntAudioActive),
+    );
+  }, [isActive, isPlaying, pitch.isListening, huntAudioActive, onAudioActiveChange]);
 
   // Stop audio & mic cleanly when leaving the view or switching to Mastery tab
   const stopMetronome = useCallback(() => {
@@ -1272,7 +1287,7 @@ export function NoteTrainerView({
             )}
           </div>
 
-          {/* Drill / Mastery Sub-Nav */}
+          {/* Drill / 60s Hunt / Mastery Sub-Nav */}
           <nav
             aria-label="Note trainer sections"
             className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-900/90 p-1"
@@ -1289,6 +1304,19 @@ export function NoteTrainerView({
             >
               <Target className="h-3.5 w-3.5" />
               <span>Drill</span>
+            </button>
+            <button
+              id="note-trainer-subtab-hunt"
+              type="button"
+              onClick={() => setSubView("hunt")}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors touch-manipulation ${
+                subView === "hunt"
+                  ? "bg-amber-400/20 text-amber-200 shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              <Timer className="h-3.5 w-3.5" />
+              <span>60s Hunt</span>
             </button>
             <button
               id="note-trainer-subtab-mastery"
@@ -1319,6 +1347,51 @@ export function NoteTrainerView({
           }}
           onDrillWeakSpots={handleDrillWeakSpots}
           onResetStats={handleResetNoteStats}
+        />
+      ) : subView === "hunt" ? (
+        <SixtySecondNoteHuntView
+          tuning={tuning}
+          leftHanded={leftHanded}
+          showNeckInlays={showNeckInlays}
+          noteState={noteState}
+          audioEngine={audioEngine}
+          isActive={isActive && subView === "hunt"}
+          initialTargetPc={initialHuntRequest?.targetPc ?? null}
+          onAudioActiveChange={setHuntAudioActive}
+          onRecordCellOutcome={({ openMidi, pitchClass, isCorrect }) => {
+            updateNoteState((prev) =>
+              applyNoteOutcomeToState(prev, {
+                openMidi,
+                pitchClass,
+                isCorrect,
+              }),
+            );
+          }}
+          onCompleteHunt={({
+            hits,
+            attempts,
+            sweeps,
+            durationSeconds,
+            targetSummary,
+          }) => {
+            const accuracy =
+              attempts > 0 ? Math.round((hits / attempts) * 100) : 100;
+            updateNoteState((prev) => ({
+              ...prev,
+              sessionsCompleted: prev.sessionsCompleted + 1,
+              bestNoteHuntHits: Math.max(prev.bestNoteHuntHits ?? 0, hits),
+              bestNoteHuntSweeps: Math.max(
+                prev.bestNoteHuntSweeps ?? 0,
+                sweeps,
+              ),
+            }));
+            onLogNoteTrainingSession?.({
+              section: `60-Second Note Hunt (${tuningSummary})`,
+              durationSeconds,
+              cleanBpm: null,
+              note: `${hits} hits · ${sweeps} sweeps · ${accuracy}% (${targetSummary})`,
+            });
+          }}
         />
       ) : (
         <div className="space-y-3.5">

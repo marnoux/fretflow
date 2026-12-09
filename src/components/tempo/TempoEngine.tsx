@@ -1,6 +1,7 @@
 import {
   Activity,
   Disc3,
+  Flame,
   Minus,
   Pause,
   Play,
@@ -8,21 +9,32 @@ import {
   Volume2,
   VolumeX,
 } from "lucide-react";
-import type { TempoMode, TimeSignature } from "../../types/practice";
+import type {
+  PracticeGrooveStyle,
+  SpeedBurstConfig,
+  SpeedBurstLiveStatus,
+  TempoMode,
+  TimeSignature,
+} from "../../types/practice";
 import { getVisualBeatCount } from "../../utils/audioSynth";
+import { METAL_GROOVES } from "../../utils/metalGrooves";
 import { MAX_BPM, MIN_BPM } from "../../hooks/useMetronome";
 
 interface TempoEngineProps {
   bpm: number;
   timeSignature: TimeSignature;
   mode: TempoMode;
+  grooveStyle: PracticeGrooveStyle;
   isPlaying: boolean;
   activeBeat: number;
   isMuted: boolean;
   targetBpm?: number;
+  burstConfig: SpeedBurstConfig;
+  burstStatus: SpeedBurstLiveStatus;
   onBpmChange: (bpm: number) => void;
   onTimeSignatureChange: (sig: TimeSignature) => void;
   onModeChange: (mode: TempoMode) => void;
+  onGrooveStyleChange: (style: PracticeGrooveStyle) => void;
   onTogglePlay: () => void;
   onToggleMute: () => void;
   onTapTempo: () => void;
@@ -30,27 +42,52 @@ interface TempoEngineProps {
 
 const TIME_SIGNATURES: readonly TimeSignature[] = ["4/4", "3/4", "6/8"];
 
+const PRACTICE_GROOVE_OPTIONS: readonly {
+  id: PracticeGrooveStyle;
+  label: string;
+  isMetal: boolean;
+}[] = [
+  { id: "rock-pocket", label: "Rock Pocket", isMetal: false },
+  ...METAL_GROOVES.map((g) => ({
+    id: g.id as PracticeGrooveStyle,
+    label: g.shortLabel,
+    isMetal: true,
+  })),
+];
+
 export function TempoEngine({
   bpm,
   timeSignature,
   mode,
+  grooveStyle,
   isPlaying,
   activeBeat,
   isMuted,
   targetBpm,
+  burstConfig,
+  burstStatus,
   onBpmChange,
   onTimeSignatureChange,
   onModeChange,
+  onGrooveStyleChange,
   onTogglePlay,
   onToggleMute,
   onTapTempo,
 }: TempoEngineProps) {
   const beatCount = getVisualBeatCount(timeSignature);
+  const isBurstFiring = isPlaying && burstConfig.enabled && burstStatus.phase === "burst";
+  const displayedBpm = isBurstFiring ? burstStatus.effectiveBpm : bpm;
 
   return (
     <section
       aria-label="Tempo engine and metronome"
-      className="rounded-2xl border border-zinc-800 bg-zinc-900 p-3.5 sm:p-5"
+      className={`rounded-2xl border p-3.5 sm:p-5 transition-colors ${
+        isBurstFiring
+          ? "border-rose-400/75 bg-rose-500/[0.08]"
+          : burstStatus.burstImminent && isPlaying
+            ? "border-amber-400/70 bg-amber-500/[0.06]"
+            : "border-zinc-800 bg-zinc-900"
+      }`}
     >
       {/* Top primary BPM readout & nudge buttons (kept above the fold on mobile) */}
       <div className="flex items-center justify-between gap-2">
@@ -77,14 +114,36 @@ export function TempoEngine({
 
         <div className="text-center">
           <div className="flex items-baseline justify-center gap-1.5">
-            <span className="font-mono text-4xl sm:text-5xl font-semibold tracking-tight text-zinc-100 tabular-nums leading-none">
-              {bpm}
+            <span
+              className={`font-mono text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums leading-none transition-colors ${
+                isBurstFiring ? "text-rose-300" : "text-zinc-100"
+              }`}
+            >
+              {displayedBpm}
             </span>
             <span className="text-xs font-medium uppercase tracking-wider text-zinc-400">
               BPM
             </span>
           </div>
-          {targetBpm && (
+          {burstConfig.enabled && isPlaying ? (
+            <div className="mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
+              {isBurstFiring ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-rose-200">
+                  <Flame className="h-3 w-3" aria-hidden="true" />
+                  BURST +{burstConfig.burstDeltaBpm} · Bar{" "}
+                  {burstStatus.barInPhase}/{burstStatus.totalBarsInPhase}
+                </span>
+              ) : burstStatus.burstImminent ? (
+                <span className="rounded-full bg-amber-400/25 px-2 py-0.5 text-amber-200 animate-pulse">
+                  BURST NEXT BAR!
+                </span>
+              ) : (
+                <span className="rounded-full bg-zinc-800 px-2 py-0.5 text-zinc-300">
+                  Base · Bar {burstStatus.barInPhase}/{burstStatus.totalBarsInPhase}
+                </span>
+              )}
+            </div>
+          ) : targetBpm ? (
             <button
               id="btn-jump-target-bpm"
               type="button"
@@ -94,7 +153,7 @@ export function TempoEngine({
             >
               Goal: {targetBpm} BPM ({Math.round((bpm / targetBpm) * 100)}%)
             </button>
-          )}
+          ) : null}
         </div>
 
         <div className="flex items-center gap-1.5">
@@ -247,6 +306,37 @@ export function TempoEngine({
           </button>
         </div>
       </div>
+
+      {/* Metal & Rock Groove Style Pills (visible when Drum Groove mode is selected) */}
+      {mode === "groove" && (
+        <div
+          role="group"
+          aria-label="Drum groove style"
+          className="mt-3 flex flex-wrap items-center gap-1.5"
+        >
+          {PRACTICE_GROOVE_OPTIONS.map((opt) => {
+            const active = grooveStyle === opt.id;
+            return (
+              <button
+                key={opt.id}
+                id={`btn-practice-groove-${opt.id}`}
+                type="button"
+                onClick={() => onGrooveStyleChange(opt.id)}
+                aria-pressed={active}
+                className={`h-7 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors touch-manipulation ${
+                  active
+                    ? opt.isMetal
+                      ? "border-amber-400/70 bg-amber-400/15 text-amber-200"
+                      : "border-teal-400/60 bg-teal-400/15 text-teal-200"
+                    : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Primary Play / Pause + Tap Tempo row */}
       <div className="mt-4 grid grid-cols-3 gap-2">

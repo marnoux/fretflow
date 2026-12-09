@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
-import { Check, Minus, RotateCcw, Sparkles } from "lucide-react";
-import type { LadderEvent } from "../../types/practice";
+import { Check, Flame, Minus, RotateCcw, Sparkles, Zap } from "lucide-react";
+import type {
+  LadderEvent,
+  SpeedBurstConfig,
+  SpeedBurstLiveStatus,
+} from "../../types/practice";
 
 interface BpmLadderControlProps {
   bpm: number;
@@ -9,9 +13,14 @@ interface BpmLadderControlProps {
   stepSize: number;
   highestCleanBpm: number | null;
   lastEvent: LadderEvent | null;
+  isTempoPlaying: boolean;
+  burstConfig: SpeedBurstConfig;
+  burstStatus: SpeedBurstLiveStatus;
   onClean: () => void;
   onMiss: () => void;
   onResetSession: () => void;
+  onUpdateBurstConfig: (patch: Partial<SpeedBurstConfig>) => void;
+  onToggleTempoPlay: () => void;
 }
 
 export function BpmLadderControl({
@@ -21,11 +30,17 @@ export function BpmLadderControl({
   stepSize,
   highestCleanBpm,
   lastEvent,
+  isTempoPlaying,
+  burstConfig,
+  burstStatus,
   onClean,
   onMiss,
   onResetSession,
+  onUpdateBurstConfig,
+  onToggleTempoPlay,
 }: BpmLadderControlProps) {
   const [celebrating, setCelebrating] = useState(false);
+  const [activeTab, setActiveTab] = useState<"ladder" | "burst">("ladder");
 
   useEffect(() => {
     if (lastEvent?.type !== "level_up") {
@@ -50,48 +65,245 @@ export function BpmLadderControl({
         : `At ${lastEvent.newBpm} BPM floor — take it nice and relaxed.`;
   }
 
+  const burstBpmPreview = Math.min(240, bpm + burstConfig.burstDeltaBpm);
+  const isBurstFiring =
+    isTempoPlaying && burstConfig.enabled && burstStatus.phase === "burst";
+
   return (
     <section
-      aria-label="BPM ladder repetition control"
+      aria-label="BPM ladder and speed-burst trainer"
       className={`rounded-2xl border bg-zinc-900 p-4 sm:p-5 transition-colors duration-300 ${
-        celebrating
-          ? "border-amber-400/70 bg-amber-400/[0.06] animate-ladder-pop"
-          : "border-zinc-800"
+        isBurstFiring
+          ? "border-rose-400/75 bg-rose-500/[0.07]"
+          : celebrating
+            ? "border-amber-400/70 bg-amber-400/[0.06] animate-ladder-pop"
+            : "border-zinc-800"
       }`}
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-            BPM Ladder
-          </h2>
-          <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-[11px] font-medium text-zinc-300 tabular-nums">
-            ±{stepSize} BPM
-          </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Mode Switcher: BPM Ladder | Speed Burst (+25 BPM) */}
+        <div
+          role="group"
+          aria-label="Speed training mode"
+          className="inline-flex rounded-xl border border-zinc-800 bg-zinc-950 p-0.5"
+        >
+          <button
+            id="btn-speed-tab-ladder"
+            type="button"
+            onClick={() => {
+              setActiveTab("ladder");
+              if (burstConfig.enabled) {
+                onUpdateBurstConfig({ enabled: false });
+              }
+            }}
+            aria-pressed={activeTab === "ladder"}
+            className={`inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors ${
+              activeTab === "ladder"
+                ? "bg-zinc-800 text-teal-200"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            BPM Ladder (±{stepSize})
+          </button>
+          <button
+            id="btn-speed-tab-burst"
+            type="button"
+            onClick={() => {
+              setActiveTab("burst");
+              if (!burstConfig.enabled) {
+                onUpdateBurstConfig({ enabled: true });
+              }
+            }}
+            aria-pressed={activeTab === "burst"}
+            className={`inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors ${
+              activeTab === "burst"
+                ? "bg-rose-500/20 text-rose-200 ring-1 ring-rose-400/45"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Zap className="h-3 w-3" aria-hidden="true" />
+            Speed Burst (+{burstConfig.burstDeltaBpm})
+          </button>
         </div>
 
         <div className="flex items-center gap-2">
-          {highestCleanBpm !== null && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-teal-400/10 px-2 py-0.5 text-xs font-medium text-teal-300 tabular-nums">
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
-              Peak {highestCleanBpm}
+          {activeTab === "ladder" ? (
+            <>
+              {highestCleanBpm !== null && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-teal-400/10 px-2 py-0.5 text-xs font-medium text-teal-300 tabular-nums">
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                  Peak {highestCleanBpm}
+                </span>
+              )}
+              {(highestCleanBpm !== null || cleanStreak > 0) && (
+                <button
+                  id="btn-ladder-reset"
+                  type="button"
+                  onClick={onResetSession}
+                  aria-label="Reset session ladder peak"
+                  title="Reset session peak"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-200 tabular-nums">
+              <Flame className="h-3 w-3" aria-hidden="true" />
+              {bpm} → {burstBpmPreview} BPM
             </span>
-          )}
-          {(highestCleanBpm !== null || cleanStreak > 0) && (
-            <button
-              id="btn-ladder-reset"
-              type="button"
-              onClick={onResetSession}
-              aria-label="Reset session ladder peak"
-              title="Reset session peak"
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-200"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
           )}
         </div>
       </div>
 
-      {/* Streak Pips */}
+      {activeTab === "burst" ? (
+        <div className="mt-3.5 space-y-3">
+          {/* Bar cycle visual timeline */}
+          <div className="flex items-center gap-1.5">
+            {Array.from({ length: burstConfig.baseBars }).map((_, i) => {
+              const active =
+                isTempoPlaying &&
+                burstStatus.phase === "base" &&
+                burstStatus.barInPhase === i + 1;
+              return (
+                <div
+                  key={`base-${i}`}
+                  className={`flex h-8 flex-1 items-center justify-center rounded-lg border text-[11px] font-semibold transition-all ${
+                    active
+                      ? "border-teal-400/70 bg-teal-400/20 text-teal-100"
+                      : "border-zinc-800 bg-zinc-950 text-zinc-500"
+                  }`}
+                >
+                  Base {i + 1}
+                </div>
+              );
+            })}
+            {Array.from({ length: burstConfig.burstBars }).map((_, i) => {
+              const active =
+                isTempoPlaying &&
+                burstStatus.phase === "burst" &&
+                burstStatus.barInPhase === i + 1;
+              return (
+                <div
+                  key={`burst-${i}`}
+                  className={`flex h-8 flex-1 items-center justify-center rounded-lg border text-[11px] font-bold transition-all ${
+                    active
+                      ? "border-rose-400 bg-rose-500/30 text-white shadow-[0_0_14px_rgba(244,63,94,0.45)]"
+                      : "border-rose-500/35 bg-rose-500/10 text-rose-300"
+                  }`}
+                >
+                  BURST +{burstConfig.burstDeltaBpm}
+                </div>
+              );
+            })}
+          </div>
+
+          <p className="text-xs text-zinc-400">
+            Plays{" "}
+            <strong className="text-zinc-200">
+              {burstConfig.baseBars} {burstConfig.baseBars === 1 ? "bar" : "bars"}
+            </strong>{" "}
+            at {bpm} BPM, rockets to{" "}
+            <strong className="text-rose-300">{burstBpmPreview} BPM</strong> for{" "}
+            <strong className="text-zinc-200">
+              {burstConfig.burstBars} {burstConfig.burstBars === 1 ? "bar" : "bars"}
+            </strong>
+            , then drops right back down.
+            {burstStatus.cyclesCompleted > 0 && (
+              <span className="ml-1.5 text-amber-300 font-semibold">
+                ({burstStatus.cyclesCompleted} bursts nailed)
+              </span>
+            )}
+          </p>
+
+          {/* Quick Burst Controls */}
+          <div className="grid grid-cols-3 gap-2">
+            <div>
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">
+                Burst Jump
+              </span>
+              <div className="grid grid-cols-3 gap-1">
+                {[15, 25, 35].map((delta) => (
+                  <button
+                    key={delta}
+                    type="button"
+                    onClick={() => onUpdateBurstConfig({ burstDeltaBpm: delta })}
+                    aria-pressed={burstConfig.burstDeltaBpm === delta}
+                    className={`h-8 rounded-lg border font-mono text-[11px] font-semibold ${
+                      burstConfig.burstDeltaBpm === delta
+                        ? "border-rose-400/60 bg-rose-500/20 text-rose-200"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    +{delta}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">
+                Base Bars
+              </span>
+              <div className="grid grid-cols-3 gap-1">
+                {[1, 2, 4].map((bars) => (
+                  <button
+                    key={bars}
+                    type="button"
+                    onClick={() => onUpdateBurstConfig({ baseBars: bars })}
+                    aria-pressed={burstConfig.baseBars === bars}
+                    className={`h-8 rounded-lg border font-mono text-[11px] font-semibold ${
+                      burstConfig.baseBars === bars
+                        ? "border-teal-400/60 bg-teal-400/15 text-teal-200"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {bars}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">
+                Burst Bars
+              </span>
+              <div className="grid grid-cols-2 gap-1">
+                {[1, 2].map((bars) => (
+                  <button
+                    key={bars}
+                    type="button"
+                    onClick={() => onUpdateBurstConfig({ burstBars: bars })}
+                    aria-pressed={burstConfig.burstBars === bars}
+                    className={`h-8 rounded-lg border font-mono text-[11px] font-semibold ${
+                      burstConfig.burstBars === bars
+                        ? "border-rose-400/60 bg-rose-500/20 text-rose-200"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {bars}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {!isTempoPlaying && (
+            <button
+              id="btn-start-speed-burst"
+              type="button"
+              onClick={onToggleTempoPlay}
+              className="w-full inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-rose-500 px-4 py-2.5 text-xs font-bold text-white hover:bg-rose-400 active:scale-[0.98] transition-all touch-manipulation"
+            >
+              <Zap className="h-4 w-4" aria-hidden="true" />
+              Launch Speed-Burst Loop ({bpm} → {burstBpmPreview} BPM)
+            </button>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Streak Pips */}
       <div
         className="mt-3.5 flex items-center gap-2"
         aria-label={`${cleanStreak} of ${repsRequired} consecutive clean reps`}
@@ -146,11 +358,13 @@ export function BpmLadderControl({
         >
           <Minus className="h-4 w-4 text-zinc-400" aria-hidden="true" />
           <span>Miss (-{stepSize})</span>
-          <kbd className="hidden lg:inline-flex items-center rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
-            M
-          </kbd>
-        </button>
-      </div>
+            <kbd className="hidden lg:inline-flex items-center rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400">
+              M
+            </kbd>
+          </button>
+        </div>
+        </>
+      )}
     </section>
   );
 }

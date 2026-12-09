@@ -7,16 +7,35 @@ import { useVisualTimer } from "./hooks/useVisualTimer";
 import { useRiffRecorder } from "./hooks/useRiffRecorder";
 import { useWakeLock } from "./hooks/useWakeLock";
 import { usePwaInstall } from "./hooks/usePwaInstall";
-import type { MobileTab, PracticeBucket, TempoMode } from "./types/practice";
+import type {
+  MobileTab,
+  PracticeBucket,
+  PracticeGrooveStyle,
+  TempoMode,
+} from "./types/practice";
+import type { PitchClass } from "./types/scalePlayer";
+import {
+  MICRO_SPRINT_CIRCUITS,
+  getCircuitById,
+  getCircuitTotalMinutes,
+  speakSprintTransition,
+  type MicroSprintBlock,
+} from "./utils/microSprints";
+import type {
+  ConstraintActionKind,
+  CreativeConstraint,
+} from "./utils/realRiffWarmups";
 import { LoginScreen } from "./components/auth/LoginScreen";
 import { AppShell } from "./components/layout/AppShell";
 import { SettingsModal } from "./components/layout/SettingsModal";
 import { TwoMinuteHero } from "./components/quickstart/TwoMinuteHero";
 import { PracticeMenu } from "./components/quickstart/PracticeMenu";
 import { VisualTimerRing } from "./components/timer/VisualTimerRing";
+import { MicroSprintCircuitCard } from "./components/timer/MicroSprintCircuitCard";
 import { HyperfocusModal } from "./components/timer/HyperfocusModal";
 import { TempoEngine } from "./components/tempo/TempoEngine";
 import { BpmLadderControl } from "./components/tempo/BpmLadderControl";
+import { MetalDrillDeck } from "./components/practice/MetalDrillDeck";
 import { ProjectRotator } from "./components/projects/ProjectRotator";
 import { PolishSprintBanner } from "./components/projects/PolishSprintBanner";
 import { QuickLogDrawer } from "./components/memory/QuickLogDrawer";
@@ -43,6 +62,7 @@ function AuthenticatedApp() {
   const {
     state,
     dispatch,
+    setScalePlayerState,
     addRiffClipWithBlob,
     activeProject,
     pinnedProjects,
@@ -66,6 +86,33 @@ function AuthenticatedApp() {
   const [quickLogSectionHint, setQuickLogSectionHint] = useState<
     string | undefined
   >(undefined);
+
+  // Micro-Sprint Auto-Rotating Circuit state
+  const [selectedCircuitId, setSelectedCircuitId] = useState<string>(
+    MICRO_SPRINT_CIRCUITS[0].id,
+  );
+  const [isCircuitActive, setIsCircuitActive] = useState(false);
+  const [circuitBlockIndex, setCircuitBlockIndex] = useState(0);
+  const [circuitVoiceCues, setCircuitVoiceCues] = useState(true);
+
+  // Cross-workspace deep link for 60s Note Hunt from Creative Constraint Roller
+  const [noteHuntLaunchRequest, setNoteHuntLaunchRequest] = useState<{
+    targetPc: PitchClass;
+    nonce: number;
+  } | null>(null);
+
+  const circuitStateRef = useRef({
+    active: false,
+    circuitId: MICRO_SPRINT_CIRCUITS[0].id,
+    blockIdx: 0,
+    voice: true,
+  });
+  circuitStateRef.current = {
+    active: isCircuitActive,
+    circuitId: selectedCircuitId,
+    blockIdx: circuitBlockIndex,
+    voice: circuitVoiceCues,
+  };
 
   const practiceWorkspaceRef = useRef<HTMLDivElement | null>(null);
   const projectsAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -98,10 +145,69 @@ function AuthenticatedApp() {
   });
 
   const isPolishSprintRef = useRef(false);
+  const timerSelectPresetRef = useRef<
+    ((minutes: number | null, opts?: { autoStart?: boolean; polish?: boolean }) => void) | null
+  >(null);
+
+  const applyCircuitBlock = useCallback(
+    (block: MicroSprintBlock, autoStartTempo = false) => {
+      dispatch({ type: "SET_ACTIVE_BUCKET", bucket: block.bucket });
+      if (block.suggestedBpm) {
+        metronome.setBpm(block.suggestedBpm);
+      }
+      if (block.suggestedGroove) {
+        metronome.setGrooveStyle(block.suggestedGroove);
+      }
+      metronome.updateBurstConfig({ enabled: Boolean(block.enableBurst) });
+      if (autoStartTempo && !metronome.isPlaying) {
+        metronome.start();
+      }
+      timerSelectPresetRef.current?.(block.minutes, {
+        autoStart: true,
+        polish: false,
+      });
+    },
+    [dispatch, metronome],
+  );
 
   const handleSprintComplete = useCallback(
     (completedDurationSeconds: number) => {
       metronome.playCompleteCue();
+
+      // Auto-rotate to the next 2-minute micro-sprint block when a circuit is running
+      const cState = circuitStateRef.current;
+      if (cState.active) {
+        const circuit = getCircuitById(cState.circuitId);
+        const nextIdx = cState.blockIdx + 1;
+        if (nextIdx < circuit.blocks.length) {
+          const nextBlock = circuit.blocks[nextIdx];
+          setCircuitBlockIndex(nextIdx);
+          if (cState.voice) {
+            speakSprintTransition(
+              `Switch! Next ${nextBlock.minutes} minutes: ${nextBlock.title}`,
+            );
+          }
+          // Brief delay so the chime rings cleanly before restarting the 2:00 ring
+          window.setTimeout(() => {
+            applyCircuitBlock(nextBlock, false);
+          }, 550);
+          return;
+        }
+
+        // Circuit fully completed!
+        setIsCircuitActive(false);
+        setCircuitBlockIndex(0);
+        if (cState.voice) {
+          speakSprintTransition(`Circuit complete! Great job on ${circuit.name}.`);
+        }
+        setQuickLogDuration(getCircuitTotalMinutes(circuit) * 60);
+        setQuickLogSectionHint(
+          `${circuit.name} (${circuit.blocks.map((b) => b.title).join(" → ")})`,
+        );
+        setIsQuickLogOpen(true);
+        return;
+      }
+
       setQuickLogDuration(completedDurationSeconds);
       setQuickLogSectionHint(
         isPolishSprintRef.current
@@ -110,7 +216,7 @@ function AuthenticatedApp() {
       );
       setIsQuickLogOpen(true);
     },
-    [metronome],
+    [applyCircuitBlock, metronome],
   );
 
   const timer = useVisualTimer({
@@ -118,6 +224,128 @@ function AuthenticatedApp() {
     hyperfocusCheckInMinutes: state.preferences.hyperfocusCheckInMinutes,
     onSprintComplete: handleSprintComplete,
   });
+
+  timerSelectPresetRef.current = timer.selectPreset;
+
+  const handleStartCircuit = useCallback(
+    (circuitId: string) => {
+      metronome.unlockAudio();
+      const circuit = getCircuitById(circuitId);
+      const firstBlock = circuit.blocks[0];
+      if (!firstBlock) return;
+      setSelectedCircuitId(circuitId);
+      setIsCircuitActive(true);
+      setCircuitBlockIndex(0);
+      if (circuitVoiceCues) {
+        speakSprintTransition(
+          `Starting ${circuit.name}. First 2 minutes: ${firstBlock.title}`,
+        );
+      }
+      applyCircuitBlock(firstBlock, true);
+    },
+    [applyCircuitBlock, circuitVoiceCues, metronome],
+  );
+
+  const handleSkipCircuitBlock = useCallback(() => {
+    const circuit = getCircuitById(selectedCircuitId);
+    const nextIdx = circuitBlockIndex + 1;
+    if (nextIdx >= circuit.blocks.length) {
+      setIsCircuitActive(false);
+      setCircuitBlockIndex(0);
+      timer.pause();
+      return;
+    }
+    const nextBlock = circuit.blocks[nextIdx];
+    setCircuitBlockIndex(nextIdx);
+    if (circuitVoiceCues) {
+      speakSprintTransition(`Next: ${nextBlock.title}`);
+    }
+    applyCircuitBlock(nextBlock, false);
+  }, [
+    applyCircuitBlock,
+    circuitBlockIndex,
+    circuitVoiceCues,
+    selectedCircuitId,
+    timer,
+  ]);
+
+  const handleStopCircuit = useCallback(() => {
+    setIsCircuitActive(false);
+    setCircuitBlockIndex(0);
+    timer.pause();
+  }, [timer]);
+
+  const handleLoadWarmupTempo = useCallback(
+    (payload: { bpm: number; groove: PracticeGrooveStyle; title: string }) => {
+      metronome.unlockAudio();
+      metronome.setBpm(payload.bpm);
+      metronome.setGrooveStyle(payload.groove);
+      metronome.updateBurstConfig({ enabled: false });
+      if (!metronome.isPlaying) {
+        metronome.start();
+      }
+      setQuickLogSectionHint(payload.title);
+      setActiveMobileTab("practice");
+      window.requestAnimationFrame(() => {
+        practiceWorkspaceRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+        });
+      });
+    },
+    [metronome],
+  );
+
+  const handleExecuteConstraint = useCallback(
+    (constraint: CreativeConstraint, action: ConstraintActionKind) => {
+      if (action.type === "apply-island") {
+        setScalePlayerState((prev) => ({
+          ...prev,
+          rootPc: 9,
+          scaleId: action.scaleId ?? prev.scaleId,
+          display: {
+            ...prev.display,
+            focusOverlay: "island",
+            islandLowerStringIdx: action.lowerStringIdx,
+            islandStartFret: action.startFret,
+          },
+        }));
+        setActiveMobileTab("play");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      if (action.type === "launch-note-hunt") {
+        setNoteHuntLaunchRequest({
+          targetPc: action.targetPc,
+          nonce: Date.now(),
+        });
+        setActiveMobileTab("train");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
+
+      // load-groove constraint right in Practice
+      metronome.unlockAudio();
+      metronome.setBpm(action.bpm);
+      metronome.setGrooveStyle(action.groove);
+      metronome.updateBurstConfig({ enabled: Boolean(action.enableBurst) });
+      if (!metronome.isPlaying) {
+        metronome.start();
+      }
+      setIsCircuitActive(false);
+      timer.selectPreset(action.minutes, { autoStart: true, polish: false });
+      setQuickLogSectionHint(`${constraint.title}: ${constraint.prompt}`);
+      setActiveMobileTab("practice");
+      window.requestAnimationFrame(() => {
+        practiceWorkspaceRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest",
+        });
+      });
+    },
+    [metronome, setScalePlayerState, timer],
+  );
 
   useEffect(() => {
     isPolishSprintRef.current = timer.isPolishSprint;
@@ -326,17 +554,33 @@ function AuthenticatedApp() {
         onOpenQuickLog={handleOpenQuickLog}
       />
 
+      <MicroSprintCircuitCard
+        selectedCircuitId={selectedCircuitId}
+        isCircuitActive={isCircuitActive}
+        activeBlockIndex={circuitBlockIndex}
+        voiceCuesEnabled={circuitVoiceCues}
+        onSelectCircuit={setSelectedCircuitId}
+        onStartCircuit={handleStartCircuit}
+        onSkipBlock={handleSkipCircuitBlock}
+        onStopCircuit={handleStopCircuit}
+        onToggleVoiceCues={() => setCircuitVoiceCues((v) => !v)}
+      />
+
       <TempoEngine
         bpm={metronome.bpm}
         timeSignature={metronome.timeSignature}
         mode={metronome.mode}
+        grooveStyle={metronome.grooveStyle}
         isPlaying={metronome.isPlaying}
         activeBeat={metronome.activeBeat}
         isMuted={metronome.isMuted}
         targetBpm={activeProject?.targetBpm}
+        burstConfig={metronome.burstConfig}
+        burstStatus={metronome.burstStatus}
         onBpmChange={(nextBpm) => metronome.setBpm(nextBpm)}
         onTimeSignatureChange={metronome.setTimeSignature}
         onModeChange={metronome.setMode}
+        onGrooveStyleChange={metronome.setGrooveStyle}
         onTogglePlay={metronome.togglePlay}
         onToggleMute={metronome.toggleMute}
         onTapTempo={metronome.tapTempo}
@@ -349,9 +593,14 @@ function AuthenticatedApp() {
         stepSize={state.preferences.bpmLadderStep}
         highestCleanBpm={metronome.highestCleanBpm}
         lastEvent={metronome.lastLadderEvent}
+        isTempoPlaying={metronome.isPlaying}
+        burstConfig={metronome.burstConfig}
+        burstStatus={metronome.burstStatus}
         onClean={metronome.recordClean}
         onMiss={metronome.recordMiss}
         onResetSession={metronome.resetLadderSession}
+        onUpdateBurstConfig={metronome.updateBurstConfig}
+        onToggleTempoPlay={metronome.togglePlay}
       />
     </div>
   );
@@ -504,6 +753,7 @@ function AuthenticatedApp() {
               isQuickLogOpen || isSettingsOpen || timer.showHyperfocusModal
             }
             globalMasterVolume={state.preferences.masterVolume}
+            noteHuntLaunchRequest={noteHuntLaunchRequest}
             onAudioActiveChange={setIsTrainAudioActive}
             onLogTrainingSession={({
               section,
@@ -530,6 +780,11 @@ function AuthenticatedApp() {
         leftColumnSlot={leftColumnNode}
         rightColumnSlot={
           <>
+            <MetalDrillDeck
+              masterVolume={state.preferences.masterVolume}
+              onLoadWarmupTempo={handleLoadWarmupTempo}
+              onExecuteConstraint={handleExecuteConstraint}
+            />
             {projectsAndPolishNode}
             {workingMemoryCard}
             {riffCaptureNode}
@@ -537,6 +792,11 @@ function AuthenticatedApp() {
         }
         mobileProjectsSlot={
           <>
+            <MetalDrillDeck
+              masterVolume={state.preferences.masterVolume}
+              onLoadWarmupTempo={handleLoadWarmupTempo}
+              onExecuteConstraint={handleExecuteConstraint}
+            />
             {projectsAndPolishNode}
             {practiceMenuNode}
           </>

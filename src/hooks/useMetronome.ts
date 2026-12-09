@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { LadderEvent, TempoMode, TimeSignature } from "../types/practice";
+import type {
+  LadderEvent,
+  PracticeGrooveStyle,
+  SpeedBurstConfig,
+  SpeedBurstLiveStatus,
+  TempoMode,
+  TimeSignature,
+} from "../types/practice";
 import {
   createAudioContext,
   getStepDurationSeconds,
@@ -10,6 +17,10 @@ import {
   scheduleDrumGrooveStep,
 } from "../utils/audioSynth";
 import { unlockAudioContext } from "../utils/iosAudioSession";
+import {
+  isMetalGrooveId,
+  scheduleMetalGrooveEighthPair,
+} from "../utils/metalGrooves";
 
 export const MIN_BPM = 40;
 export const MAX_BPM = 240;
@@ -86,6 +97,53 @@ export function computeMissLadderStep(
   };
 }
 
+export const DEFAULT_SPEED_BURST_CONFIG: SpeedBurstConfig = {
+  enabled: false,
+  baseBars: 2,
+  burstBars: 1,
+  burstDeltaBpm: 25,
+};
+
+/**
+ * Pure Speed-Burst phase resolver for bar `barIndex` (0-based):
+ * cycles `baseBars` at `baseBpm` followed by `burstBars` at `baseBpm + burstDeltaBpm`.
+ */
+export function computeBurstStatusForBar(
+  barIndex: number,
+  baseBpm: number,
+  config: SpeedBurstConfig,
+  isLastBeatOfBar = false,
+): SpeedBurstLiveStatus {
+  const safeBase = Math.max(1, Math.round(config.baseBars));
+  const safeBurst = Math.max(1, Math.round(config.burstBars));
+  const cycleLen = safeBase + safeBurst;
+  const safeBar = Math.max(0, Math.floor(barIndex));
+  const posInCycle = safeBar % cycleLen;
+  const cyclesCompleted = Math.floor(safeBar / cycleLen);
+
+  if (!config.enabled || posInCycle < safeBase) {
+    const barInPhase = posInCycle + 1;
+    return {
+      phase: "base",
+      barInPhase,
+      totalBarsInPhase: safeBase,
+      effectiveBpm: clampBpm(baseBpm),
+      burstImminent:
+        config.enabled && barInPhase === safeBase && isLastBeatOfBar,
+      cyclesCompleted,
+    };
+  }
+
+  return {
+    phase: "burst",
+    barInPhase: posInCycle - safeBase + 1,
+    totalBarsInPhase: safeBurst,
+    effectiveBpm: clampBpm(baseBpm + config.burstDeltaBpm),
+    burstImminent: false,
+    cyclesCompleted,
+  };
+}
+
 function triggerSubtleHaptic(pattern: number | number[]): void {
   try {
     if (
@@ -120,9 +178,19 @@ export function useMetronome(options: UseMetronomeOptions) {
 
   const [bpm, setBpmState] = useState<number>(() => clampBpm(initialBpm));
   const [timeSignature, setTimeSignatureState] = useState<TimeSignature>("4/4");
+  const [grooveStyle, setGrooveStyleState] =
+    useState<PracticeGrooveStyle>("rock-pocket");
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [activeBeat, setActiveBeat] = useState<number>(-1);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+
+  // Speed-Burst Trainer state
+  const [burstConfig, setBurstConfigState] = useState<SpeedBurstConfig>(
+    DEFAULT_SPEED_BURST_CONFIG,
+  );
+  const [burstStatus, setBurstStatus] = useState<SpeedBurstLiveStatus>(() =>
+    computeBurstStatusForBar(0, clampBpm(initialBpm), DEFAULT_SPEED_BURST_CONFIG),
+  );
 
   // BPM Ladder state
   const [cleanStreak, setCleanStreak] = useState<number>(0);
@@ -138,10 +206,13 @@ export function useMetronome(options: UseMetronomeOptions) {
   const visualTimersRef = useRef<Set<number>>(new Set());
   const nextNoteTimeRef = useRef<number>(0);
   const currentStepRef = useRef<number>(0);
+  const currentBarRef = useRef<number>(0);
   const isPlayingRef = useRef<boolean>(false);
 
   const bpmRef = useRef<number>(bpm);
   const modeRef = useRef<TempoMode>(mode);
+  const grooveStyleRef = useRef<PracticeGrooveStyle>(grooveStyle);
+  const burstConfigRef = useRef<SpeedBurstConfig>(burstConfig);
   const timeSignatureRef = useRef<TimeSignature>(timeSignature);
   const volumeRef = useRef<number>(masterVolume);
   const mutedRef = useRef<boolean>(isMuted);
@@ -159,6 +230,19 @@ export function useMetronome(options: UseMetronomeOptions) {
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  useEffect(() => {
+    grooveStyleRef.current = grooveStyle;
+  }, [grooveStyle]);
+
+  useEffect(() => {
+    burstConfigRef.current = burstConfig;
+    if (!isPlayingRef.current) {
+      setBurstStatus(
+        computeBurstStatusForBar(0, bpmRef.current, burstConfig, false),
+      );
+    }
+  }, [burstConfig]);
 
   useEffect(() => {
     timeSignatureRef.current = timeSignature;
@@ -224,7 +308,12 @@ export function useMetronome(options: UseMetronomeOptions) {
   }, []);
 
   const scheduleStep = useCallback(
-    (stepIndex: number, scheduledTime: number) => {
+    (
+      stepIndex: number,
+      barIndex: number,
+      stepDuration: number,
+      scheduledTime: number,
+    ) => {
       const ctx = audioCtxRef.current;
       const gain = masterGainRef.current;
       if (!ctx || !gain) {
@@ -233,14 +322,38 @@ export function useMetronome(options: UseMetronomeOptions) {
 
       const sig = timeSignatureRef.current;
       const currentMode = modeRef.current;
+      const style = grooveStyleRef.current;
 
       if (currentMode === "groove") {
-        scheduleDrumGrooveStep(ctx, gain, scheduledTime, stepIndex, sig);
+        if (isMetalGrooveId(style) && sig === "4/4") {
+          scheduleMetalGrooveEighthPair(
+            ctx,
+            gain,
+            scheduledTime,
+            stepIndex,
+            stepDuration,
+            style,
+          );
+        } else {
+          scheduleDrumGrooveStep(ctx, gain, scheduledTime, stepIndex, sig);
+        }
       } else {
         scheduleClickStep(ctx, gain, scheduledTime, stepIndex, sig);
       }
 
-      // Sync beat indicator visual pulse to the exact audio playback instant
+      const totalSteps = getStepsPerMeasure(sig);
+      const isLastVisualBeat =
+        sig === "6/8"
+          ? stepIndex === totalSteps - 1
+          : stepIndex === totalSteps - 2;
+      const liveBurst = computeBurstStatusForBar(
+        barIndex,
+        bpmRef.current,
+        burstConfigRef.current,
+        isLastVisualBeat,
+      );
+
+      // Sync beat indicator & Speed-Burst status to exact audio playback instant
       const isVisualBeat = sig === "6/8" ? true : stepIndex % 2 === 0;
       if (isVisualBeat) {
         const visualBeatIdx =
@@ -250,6 +363,7 @@ export function useMetronome(options: UseMetronomeOptions) {
           visualTimersRef.current.delete(timerId);
           if (isPlayingRef.current) {
             setActiveBeat(visualBeatIdx);
+            setBurstStatus(liveBurst);
           }
         }, delayMs);
         visualTimersRef.current.add(timerId);
@@ -276,12 +390,32 @@ export function useMetronome(options: UseMetronomeOptions) {
       const sig = timeSignatureRef.current;
       const totalSteps = getStepsPerMeasure(sig);
       const stepInMeasure = currentStepRef.current % totalSteps;
+      const barIndex = currentBarRef.current;
 
-      scheduleStep(stepInMeasure, nextNoteTimeRef.current);
+      const burstInfo = computeBurstStatusForBar(
+        barIndex,
+        bpmRef.current,
+        burstConfigRef.current,
+        false,
+      );
+      const activeBpm = burstConfigRef.current.enabled
+        ? burstInfo.effectiveBpm
+        : bpmRef.current;
+      const stepDuration = getStepDurationSeconds(activeBpm, sig);
 
-      const stepDuration = getStepDurationSeconds(bpmRef.current, sig);
+      scheduleStep(
+        stepInMeasure,
+        barIndex,
+        stepDuration,
+        nextNoteTimeRef.current,
+      );
+
       nextNoteTimeRef.current += stepDuration;
-      currentStepRef.current = (stepInMeasure + 1) % totalSteps;
+      const nextStep = (stepInMeasure + 1) % totalSteps;
+      currentStepRef.current = nextStep;
+      if (nextStep === 0) {
+        currentBarRef.current = barIndex + 1;
+      }
     }
 
     schedulerTimerRef.current = window.setTimeout(
@@ -302,6 +436,10 @@ export function useMetronome(options: UseMetronomeOptions) {
     isPlayingRef.current = true;
     setIsPlaying(true);
     currentStepRef.current = 0;
+    currentBarRef.current = 0;
+    setBurstStatus(
+      computeBurstStatusForBar(0, bpmRef.current, burstConfigRef.current, false),
+    );
     nextNoteTimeRef.current = ctx.currentTime + 0.04;
     runLookahead();
   }, [runLookahead, unlockAudio]);
@@ -310,6 +448,10 @@ export function useMetronome(options: UseMetronomeOptions) {
     isPlayingRef.current = false;
     setIsPlaying(false);
     setActiveBeat(-1);
+    currentBarRef.current = 0;
+    setBurstStatus(
+      computeBurstStatusForBar(0, bpmRef.current, burstConfigRef.current, false),
+    );
     if (schedulerTimerRef.current !== null) {
       window.clearTimeout(schedulerTimerRef.current);
       schedulerTimerRef.current = null;
@@ -338,6 +480,42 @@ export function useMetronome(options: UseMetronomeOptions) {
     timeSignatureRef.current = sig;
     currentStepRef.current = 0;
     setTimeSignatureState(sig);
+    if (sig !== "4/4" && isMetalGrooveId(grooveStyleRef.current)) {
+      grooveStyleRef.current = "rock-pocket";
+      setGrooveStyleState("rock-pocket");
+    }
+  }, []);
+
+  const setGrooveStyle = useCallback(
+    (style: PracticeGrooveStyle) => {
+      grooveStyleRef.current = style;
+      setGrooveStyleState(style);
+      if (isMetalGrooveId(style) && timeSignatureRef.current !== "4/4") {
+        timeSignatureRef.current = "4/4";
+        currentStepRef.current = 0;
+        setTimeSignatureState("4/4");
+      }
+      if (modeRef.current !== "groove") {
+        modeRef.current = "groove";
+        onModeChange?.("groove");
+      }
+    },
+    [onModeChange],
+  );
+
+  const updateBurstConfig = useCallback((patch: Partial<SpeedBurstConfig>) => {
+    setBurstConfigState((prev) => {
+      const next: SpeedBurstConfig = {
+        ...prev,
+        ...patch,
+      };
+      burstConfigRef.current = next;
+      currentBarRef.current = 0;
+      setBurstStatus(
+        computeBurstStatusForBar(0, bpmRef.current, next, false),
+      );
+      return next;
+    });
   }, []);
 
   const setMode = useCallback(
@@ -478,6 +656,8 @@ export function useMetronome(options: UseMetronomeOptions) {
     setTimeSignature,
     mode,
     setMode,
+    grooveStyle,
+    setGrooveStyle,
     isPlaying,
     activeBeat,
     isMuted,
@@ -488,6 +668,10 @@ export function useMetronome(options: UseMetronomeOptions) {
     unlockAudio,
     tapTempo,
     playCompleteCue,
+    // Speed-Burst Trainer
+    burstConfig,
+    burstStatus,
+    updateBurstConfig,
     // BPM Ladder
     cleanStreak,
     highestCleanBpm,

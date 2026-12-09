@@ -75,6 +75,8 @@ export function createDefaultNoteTrainerState(): NoteTrainerPersistedState {
     totalHits: 0,
     totalAttempts: 0,
     bestStreak: 0,
+    bestNoteHuntHits: 0,
+    bestNoteHuntSweeps: 0,
     recentSessions: [],
   };
 }
@@ -292,6 +294,8 @@ export function sanitizeNoteTrainerState(
     totalHits,
     totalAttempts,
     bestStreak: Math.round(clamp(obj.bestStreak, 0, 100000, 0)),
+    bestNoteHuntHits: Math.round(clamp(obj.bestNoteHuntHits, 0, 10000, 0)),
+    bestNoteHuntSweeps: Math.round(clamp(obj.bestNoteHuntSweeps, 0, 1000, 0)),
     recentSessions,
   };
 }

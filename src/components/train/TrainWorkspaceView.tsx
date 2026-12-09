@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Ear, Guitar } from "lucide-react";
+import type { PitchClass } from "../../types/scalePlayer";
 import { EarTrainerView } from "./EarTrainerView";
 import { NoteTrainerView } from "./NoteTrainerView";
 
@@ -9,6 +10,7 @@ interface TrainWorkspaceViewProps {
   isActive: boolean;
   disableShortcuts: boolean;
   globalMasterVolume: number;
+  noteHuntLaunchRequest?: { targetPc: PitchClass; nonce: number } | null;
   onAudioActiveChange?: (active: boolean) => void;
   onLogTrainingSession?: (payload: {
     section: string;
@@ -22,12 +24,20 @@ export function TrainWorkspaceView({
   isActive,
   disableShortcuts,
   globalMasterVolume,
+  noteHuntLaunchRequest = null,
   onAudioActiveChange,
   onLogTrainingSession,
 }: TrainWorkspaceViewProps) {
   const [activeTool, setActiveTool] = useState<TrainToolId>("ear");
   const [earAudioActive, setEarAudioActive] = useState(false);
   const [noteAudioActive, setNoteAudioActive] = useState(false);
+
+  // Switch directly to Note Trainer when launched from a 60s Note Hunt constraint
+  useEffect(() => {
+    if (noteHuntLaunchRequest) {
+      setActiveTool("notes");
+    }
+  }, [noteHuntLaunchRequest]);
 
   useEffect(() => {
     onAudioActiveChange?.(isActive && (earAudioActive || noteAudioActive));
@@ -109,6 +119,7 @@ export function TrainWorkspaceView({
           isActive={isActive && activeTool === "notes"}
           disableShortcuts={disableShortcuts}
           globalMasterVolume={globalMasterVolume}
+          initialHuntRequest={noteHuntLaunchRequest}
           onAudioActiveChange={setNoteAudioActive}
           onLogNoteTrainingSession={handleLogNotes}
         />
