@@ -9,6 +9,7 @@ import {
   scheduleClickStep,
   scheduleDrumGrooveStep,
 } from "../utils/audioSynth";
+import { unlockAudioContext } from "../utils/iosAudioSession";
 
 export const MIN_BPM = 40;
 export const MAX_BPM = 240;
@@ -219,13 +220,7 @@ export function useMetronome(options: UseMetronomeOptions) {
       masterGainRef.current = gain;
     }
 
-    const ctx = audioCtxRef.current;
-    if (ctx.state === "suspended") {
-      void ctx.resume().catch(() => {
-        // Ignore resume failure if called outside user gesture
-      });
-    }
-    return ctx;
+    return unlockAudioContext(audioCtxRef.current);
   }, []);
 
   const scheduleStep = useCallback(
@@ -411,15 +406,17 @@ export function useMetronome(options: UseMetronomeOptions) {
 
     if (result.leveledUp) {
       triggerSubtleHaptic([18, 36, 26]);
-      const ctx = audioCtxRef.current;
-      const gain = masterGainRef.current;
-      if (ctx && gain && ctx.state === "running" && !mutedRef.current) {
-        playLadderUpChime(ctx, gain);
+      if (!mutedRef.current) {
+        const ctx = unlockAudio();
+        const gain = masterGainRef.current;
+        if (ctx && gain) {
+          playLadderUpChime(ctx, gain);
+        }
       }
     } else {
       triggerSubtleHaptic(12);
     }
-  }, []);
+  }, [unlockAudio]);
 
   const recordMiss = useCallback(() => {
     const prevBpm = bpmRef.current;
@@ -451,7 +448,10 @@ export function useMetronome(options: UseMetronomeOptions) {
   const playCompleteCue = useCallback(() => {
     const ctx = audioCtxRef.current;
     const gain = masterGainRef.current;
-    if (ctx && gain && ctx.state === "running" && !mutedRef.current) {
+    if (ctx && gain && (ctx.state as string) !== "closed" && !mutedRef.current) {
+      if (ctx.state !== "running") {
+        void ctx.resume().catch(() => {});
+      }
       playSprintCompleteChime(ctx, gain);
     }
   }, []);

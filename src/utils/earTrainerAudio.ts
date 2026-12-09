@@ -6,6 +6,7 @@ import type {
   ScaleDegreeSemitone,
 } from "../types/earTrainer";
 import { createAudioContext } from "./audioSynth";
+import { unlockAudioContext } from "./iosAudioSession";
 import {
   degreeToFrequency,
   getCleanDroneMidi,
@@ -115,10 +116,7 @@ export class EarTrainerAudioEngine {
       this.applyVolumes(this.droneVolume, this.noteVolume, this.globalMasterVolume);
     }
 
-    if (this.ctx.state === "suspended") {
-      void this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
+    return unlockAudioContext(this.ctx);
   }
 
   public applyVolumes(

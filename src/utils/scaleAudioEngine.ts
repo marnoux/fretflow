@@ -10,6 +10,7 @@ import type {
 import { TIME_SIGNATURE_SPECS } from "./musicTheory";
 import { midiToFrequency } from "./tunings";
 import { createAudioContext, scheduleClickSound } from "./audioSynth";
+import { unlockAudioContext } from "./iosAudioSession";
 
 export function dbToGain(db: number): number {
   if (db <= -36) {
@@ -131,10 +132,7 @@ export class ScaleAudioEngine {
       this.applyMixer(this.mixer, 1);
     }
 
-    if (this.ctx.state === "suspended") {
-      void this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
+    return unlockAudioContext(this.ctx);
   }
 
   public applyMixer(mixer: MixerState, globalMasterVolume = 1): void {

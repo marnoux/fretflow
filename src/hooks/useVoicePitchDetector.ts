@@ -6,6 +6,10 @@ import type {
 } from "../types/earTrainer";
 import { createAudioContext } from "../utils/audioSynth";
 import {
+  acquireMicAudioSession,
+  unlockAudioContext,
+} from "../utils/iosAudioSession";
+import {
   SCALE_DEGREES_BY_SEMITONE,
   getKeyMeta,
 } from "../utils/earTrainerTheory";
@@ -186,8 +190,18 @@ export function useVoicePitchDetector(params: {
   const rafRef = useRef<number | null>(null);
   const recentMidiRef = useRef<number[]>([]);
   const lastUiUpdateRef = useRef<number>(0);
+  const requestIdRef = useRef<number>(0);
+  const releaseMicSessionRef = useRef<(() => void) | null>(null);
+
+  const releaseMicSession = useCallback(() => {
+    if (releaseMicSessionRef.current) {
+      releaseMicSessionRef.current();
+      releaseMicSessionRef.current = null;
+    }
+  }, []);
 
   const stopListening = useCallback(() => {
+    requestIdRef.current += 1;
     if (rafRef.current !== null) {
       window.cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -202,6 +216,7 @@ export function useVoicePitchDetector(params: {
     }
     analyserRef.current = null;
     recentMidiRef.current = [];
+    releaseMicSession();
     setIsListening(false);
     setReading({
       detectedHz: null,
@@ -211,7 +226,7 @@ export function useVoicePitchDetector(params: {
       centsFromTarget: null,
       rmsLevel: 0,
     });
-  }, []);
+  }, [releaseMicSession]);
 
   const startListening = useCallback(async () => {
     if (
@@ -225,6 +240,9 @@ export function useVoicePitchDetector(params: {
     }
 
     stopListening();
+    const requestId = requestIdRef.current;
+    const releaseMic = acquireMicAudioSession();
+    releaseMicSessionRef.current = releaseMic;
     setPermissionState("requesting");
     setError(null);
 
@@ -237,16 +255,31 @@ export function useVoicePitchDetector(params: {
         },
       });
 
+      if (requestIdRef.current !== requestId) {
+        stream.getTracks().forEach((t) => t.stop());
+        releaseMic();
+        return;
+      }
+
       const ctx = createAudioContext();
       if (!ctx) {
         stream.getTracks().forEach((t) => t.stop());
+        releaseMicSession();
         setPermissionState("unsupported");
         setError("Web Audio is unavailable in this browser.");
         return;
       }
 
-      if (ctx.state === "suspended") {
+      unlockAudioContext(ctx);
+      if ((ctx.state as string) !== "running" && (ctx.state as string) !== "closed") {
         await ctx.resume();
+      }
+
+      if (requestIdRef.current !== requestId) {
+        stream.getTracks().forEach((t) => t.stop());
+        void ctx.close().catch(() => {});
+        releaseMic();
+        return;
       }
 
       const source = ctx.createMediaStreamSource(stream);
@@ -341,6 +374,13 @@ export function useVoicePitchDetector(params: {
 
       rafRef.current = window.requestAnimationFrame(loop);
     } catch (err) {
+      releaseMic();
+      if (releaseMicSessionRef.current === releaseMic) {
+        releaseMicSessionRef.current = null;
+      }
+      if (requestIdRef.current !== requestId) {
+        return;
+      }
       const msg =
         err instanceof DOMException && err.name === "NotAllowedError"
           ? "Microphone permission was denied. Allow mic access in browser settings to use Voice mode."
@@ -349,7 +389,7 @@ export function useVoicePitchDetector(params: {
       setError(msg);
       setIsListening(false);
     }
-  }, [stopListening]);
+  }, [releaseMicSession, stopListening]);
 
   useEffect(() => {
     return () => {

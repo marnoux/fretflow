@@ -9,6 +9,7 @@ import {
 } from "../utils/idbAudioStore";
 import { fetchRemoteRiffAudioBlob } from "../data/fretflow";
 import { requestDurableStorageOnce } from "./useLocalStorage";
+import { acquireMicAudioSession } from "../utils/iosAudioSession";
 
 const PREFERRED_MIME_TYPES = [
   "audio/webm;codecs=opus",
@@ -90,6 +91,15 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
   const timerRef = useRef<number | null>(null);
   const urlsRef = useRef<Record<string, string>>({});
   const memoryBlobsRef = useRef<Map<string, Blob>>(new Map());
+  const releaseMicSessionRef = useRef<(() => void) | null>(null);
+  const recordRequestIdRef = useRef<number>(0);
+
+  const releaseMicSession = useCallback(() => {
+    if (releaseMicSessionRef.current) {
+      releaseMicSessionRef.current();
+      releaseMicSessionRef.current = null;
+    }
+  }, []);
 
   const activeProjectIdRef = useRef<string | null>(activeProjectId);
   const activeProjectTitleRef = useRef<string | null>(activeProjectTitle);
@@ -158,16 +168,18 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
   // Cleanup active recording and ObjectURLs on unmount
   useEffect(() => {
     return () => {
+      recordRequestIdRef.current += 1;
       if (timerRef.current !== null) {
         window.clearInterval(timerRef.current);
       }
       if (mediaStreamRef.current) {
         mediaStreamRef.current.getTracks().forEach((track) => track.stop());
       }
+      releaseMicSession();
       Object.values(urlsRef.current).forEach((url) => URL.revokeObjectURL(url));
       urlsRef.current = {};
     };
-  }, []);
+  }, [releaseMicSession]);
 
   const isSupported =
     typeof window !== "undefined" &&
@@ -176,16 +188,19 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
     Boolean(navigator.mediaDevices?.getUserMedia);
 
   const stopRecording = useCallback(() => {
+    recordRequestIdRef.current += 1;
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state !== "inactive") {
       recorder.stop();
+    } else {
+      releaseMicSession();
     }
     if (timerRef.current !== null) {
       window.clearInterval(timerRef.current);
       timerRef.current = null;
     }
     setIsRecording(false);
-  }, []);
+  }, [releaseMicSession]);
 
   const startRecording = useCallback(async () => {
     setError(null);
@@ -197,6 +212,12 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
       return;
     }
 
+    recordRequestIdRef.current += 1;
+    const requestId = recordRequestIdRef.current;
+    releaseMicSession();
+    const releaseMic = acquireMicAudioSession();
+    releaseMicSessionRef.current = releaseMic;
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -205,6 +226,12 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
           autoGainControl: false,
         },
       });
+
+      if (recordRequestIdRef.current !== requestId) {
+        stream.getTracks().forEach((track) => track.stop());
+        releaseMic();
+        return;
+      }
 
       mediaStreamRef.current = stream;
       chunksRef.current = [];
@@ -227,6 +254,10 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
         if (finalStream) {
           finalStream.getTracks().forEach((track) => track.stop());
           mediaStreamRef.current = null;
+        }
+        releaseMic();
+        if (releaseMicSessionRef.current === releaseMic) {
+          releaseMicSessionRef.current = null;
         }
 
         const resolvedMime = recorder.mimeType || mimeType || "audio/webm";
@@ -295,6 +326,13 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
         );
       }, 250);
     } catch (err) {
+      releaseMic();
+      if (releaseMicSessionRef.current === releaseMic) {
+        releaseMicSessionRef.current = null;
+      }
+      if (recordRequestIdRef.current !== requestId) {
+        return;
+      }
       if (err instanceof DOMException && err.name === "NotAllowedError") {
         setError(
           "Microphone permission was declined. Enable mic access in browser settings to capture riffs.",
@@ -306,7 +344,7 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
       }
       setIsRecording(false);
     }
-  }, [isSupported, stopRecording]);
+  }, [isSupported, releaseMicSession, stopRecording]);
 
   const toggleRecording = useCallback(() => {
     if (isRecording) {
