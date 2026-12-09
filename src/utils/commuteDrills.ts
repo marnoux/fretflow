@@ -2,6 +2,7 @@ import { midiToFrequency } from "./tunings";
 import { createAudioContext } from "./audioSynth";
 import { unlockAudioContext } from "./iosAudioSession";
 import { triggerHighGainNote } from "./metalAudioDsp";
+import type { VoiceClipId } from "./voiceCoach";
 
 /* ============================================================================
  * 1. ACTIVE INTERVAL HUNTER (External Metal Playlist Missions)
@@ -186,6 +187,12 @@ export interface VizCue {
   id: string;
   promptSpeech: string;
   answerSpeech: string;
+  /** Pre-generated Kokoro voice clip IDs for the prompt (1 clip or 2-beat stitched) */
+  promptClipIds: readonly VoiceClipId[];
+  /** Optional breath pause between stitched prompt clips in ms */
+  promptGapMs?: number;
+  /** Pre-generated Kokoro voice clip IDs for the answer */
+  answerClipIds: readonly VoiceClipId[];
   displayPrompt: string;
   displayAnswer: string;
   /** MIDI notes played sequentially as confirmation after visualization pause */
@@ -259,6 +266,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "a-str-7",
         promptSpeech: "Close your eyes. Picture the 7th string, Low A. Where are your A roots?",
         answerSpeech: "Open fret zero and the double dot on fret 12.",
+        promptClipIds: ["viz-a-str-7-prompt"],
+        answerClipIds: ["viz-a-str-7-answer"],
         displayPrompt: "7th String (Low A) — Picture your A anchors",
         displayAnswer: "Frets 0 & 12 (Open & double-dot)",
         confirmMidis: [33, 45],
@@ -267,6 +276,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "a-str-6",
         promptSpeech: "Jump to the 6th string, E. Picture the A root inlay dot.",
         answerSpeech: "Fret 5, and fret 17 an octave up.",
+        promptClipIds: ["viz-a-str-6-prompt"],
+        answerClipIds: ["viz-a-str-6-answer"],
         displayPrompt: "6th String (E) — Picture your A anchors",
         displayAnswer: "Frets 5 & 17",
         confirmMidis: [45, 57],
@@ -275,6 +286,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "a-str-5",
         promptSpeech: "Now picture the 5th string mirror of your 7th string. Where is A?",
         answerSpeech: "Exact mirror: open fret zero and fret 12. Zero fret shift from string 7.",
+        promptClipIds: ["viz-a-str-5-prompt"],
+        answerClipIds: ["viz-a-str-5-answer"],
         displayPrompt: "5th String (A) — Mirror of 7th string",
         displayAnswer: "Frets 0 & 12 (+2 strings, +0 frets!)",
         confirmMidis: [45, 57],
@@ -283,6 +296,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "a-str-4",
         promptSpeech: "Move to the 4th string, D. Add 2 frets from string 6 fret 5.",
         answerSpeech: "Fret 7, and fret 19.",
+        promptClipIds: ["viz-a-str-4-prompt"],
+        answerClipIds: ["viz-a-str-4-answer"],
         displayPrompt: "4th String (D) — +2 strings, +2 frets from 6th str",
         displayAnswer: "Frets 7 & 19",
         confirmMidis: [57],
@@ -291,6 +306,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "a-str-3",
         promptSpeech: "Picture the 3rd string, G. Add 2 frets from the open 5th string.",
         answerSpeech: "Fret 2, and fret 14.",
+        promptClipIds: ["viz-a-str-3-prompt"],
+        answerClipIds: ["viz-a-str-3-answer"],
         displayPrompt: "3rd String (G) — +2 strings, +2 frets from 5th str",
         displayAnswer: "Frets 2 & 14",
         confirmMidis: [57, 69],
@@ -299,6 +316,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "a-str-2",
         promptSpeech: "Watch the B-string bump! From 4th string fret 7, add 3 frets onto the 2nd string.",
         answerSpeech: "Fret 10 on the B string, and fret 22.",
+        promptClipIds: ["viz-a-str-2-prompt"],
+        answerClipIds: ["viz-a-str-2-answer"],
         displayPrompt: "2nd String (B) — B-String Bump (+3 frets!)",
         displayAnswer: "Frets 10 & 22",
         confirmMidis: [69],
@@ -307,6 +326,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "a-str-1",
         promptSpeech: "Finish on the 1st string, High E. Same frets as the 6th string.",
         answerSpeech: "Fret 5, and fret 17. Full 7-string A map locked in!",
+        promptClipIds: ["viz-a-str-1-prompt"],
+        answerClipIds: ["viz-a-str-1-answer"],
         displayPrompt: "1st String (High E) — Matches 6th string",
         displayAnswer: "Frets 5 & 17",
         confirmMidis: [69],
@@ -324,6 +345,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "chunk-765",
         promptSpeech: "Picture A Natural Minor in 5th position on strings 7, 6, and 5. What finger shape repeats three times?",
         answerSpeech: "5, 7, 8 — index, ring, pinky. Identical on strings 7, 6, and 5.",
+        promptClipIds: ["viz-chunk-765-prompt"],
+        answerClipIds: ["viz-chunk-765-answer"],
         displayPrompt: "Strings 7, 6 & 5 — Repeating chunk shape",
         displayAnswer: "Frets 5–7–8 (Fingers 1–3–4)",
         confirmMidis: [45 + 5, 45 + 7, 45 + 8],
@@ -332,6 +355,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "chunk-43",
         promptSpeech: "Cross to strings 4 and 3, D and G. Feel the wide whole-step stretch.",
         answerSpeech: "5, 7, 9 — wide 1, 2, 4 stretch on both strings 4 and 3.",
+        promptClipIds: ["viz-chunk-43-prompt"],
+        answerClipIds: ["viz-chunk-43-answer"],
         displayPrompt: "Strings 4 & 3 (D & G) — Wide stretch chunk",
         displayAnswer: "Frets 5–7–9 (Wide 1–2–4)",
         confirmMidis: [50 + 5, 50 + 7, 50 + 9],
@@ -340,6 +365,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "chunk-2-bump",
         promptSpeech: "Hit the B-string bump! Shift your whole index finger up 1 fret onto the 2nd string.",
         answerSpeech: "6, 8, 10 — same wide 1, 2, 4 shape shifted up one fret.",
+        promptClipIds: ["viz-chunk-2-bump-prompt"],
+        answerClipIds: ["viz-chunk-2-bump-answer"],
         displayPrompt: "String 2 (B) — B-String Bump (+1 fret shift!)",
         displayAnswer: "Frets 6–8–10 (Wide 1–2–4)",
         confirmMidis: [59 + 6, 59 + 8, 59 + 10],
@@ -348,6 +375,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "chunk-1-high",
         promptSpeech: "Top it off on the 1st string, High E, landing cleanly on the high D.",
         answerSpeech: "7, 8, 10 — half-whole 1, 2, 4 shape. Notice frets 5, 7, 8, 10 hit every inlay dot except 9.",
+        promptClipIds: ["viz-chunk-1-high-prompt"],
+        answerClipIds: ["viz-chunk-1-high-answer"],
         displayPrompt: "String 1 (High E) — Final shape",
         displayAnswer: "Frets 7–8–10 (Fingers 1–2–4)",
         confirmMidis: [64 + 7, 64 + 8, 64 + 10],
@@ -373,6 +402,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "barre-epic",
         promptSpeech: "Picture your index finger barring strings 7, 6, and 5 for Epic Minor: open, 8, 10, 7. What power chords are those?",
         answerSpeech: "A 5, F 5, G 5, E 5. Notice 8 and 10 sit right around the 9th fret dot.",
+        promptClipIds: ["viz-barre-epic-prompt"],
+        answerClipIds: ["viz-barre-epic-answer"],
         displayPrompt: "Epic Minor 1-Finger Barre: 0 → 8 → 10 → 7",
         displayAnswer: "A5 → F5 → G5 → E5 (Strings 7–6–5)",
         confirmMidis: [33, 41, 43, 40],
@@ -381,6 +412,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "barre-phrygian",
         promptSpeech: "Picture Crushing Phrygian across strings 7, 6, 5: zero, one, three, one. Feel the half-step crush.",
         answerSpeech: "A 5, B flat 5, C 5, back to B flat 5.",
+        promptClipIds: ["viz-barre-phrygian-prompt"],
+        answerClipIds: ["viz-barre-phrygian-answer"],
         displayPrompt: "Crushing Phrygian Barre: 0 → 1 → 3 → 1",
         displayAnswer: "A5 → B♭5 → C5 → B♭5",
         confirmMidis: [33, 34, 36, 34],
@@ -389,6 +422,8 @@ export const CLOSED_EYE_SPRINTS: readonly ClosedEyeSprint[] = [
         id: "barre-breakdown",
         promptSpeech: "Picture Dissonant Breakdown: zero, six, one, zero. Which evil interval lives at fret 6?",
         answerSpeech: "E flat 5 — the tritone! Slamming from fret 6 down to fret 1 B flat, then open A.",
+        promptClipIds: ["viz-barre-breakdown-prompt"],
+        answerClipIds: ["viz-barre-breakdown-answer"],
         displayPrompt: "Dissonant Breakdown Barre: 0 → 6 → 1 → 0",
         displayAnswer: "A5 → E♭5 (Tritone!) → B♭5 → A5",
         confirmMidis: [33, 39, 34, 33],
@@ -409,12 +444,40 @@ export function generateRandomDropAVizCue(): VizCue {
   const fretSpoken = fret === 0 ? "open string" : `fret ${fret}`;
   return {
     id: `rand-${str.guitarNumber}-${fret}-${Date.now().toString(36)}`,
-    promptSpeech: `Picture the ${str.spokenName}, ${fretSpoken}. What note is that?`,
+    promptSpeech: `${str.spokenName}. ${fretSpoken}. What note is that?`,
     answerSpeech: `That's ${spokenName}.`,
+    promptClipIds: [
+      `viz-rand-str-${str.guitarNumber}` as VoiceClipId,
+      `viz-rand-fret-${fret}` as VoiceClipId,
+    ],
+    promptGapMs: 280,
+    answerClipIds: [`viz-rand-note-${pc}` as VoiceClipId],
     displayPrompt: `${str.name} · ${fret === 0 ? "Open (0)" : `Fret ${fret}`}`,
     displayAnswer: `Note: ${displayName}`,
     confirmMidis: [midi],
   };
+}
+
+export function getSprintVoiceClipIds(sprint: ClosedEyeSprint): VoiceClipId[] {
+  if (sprint.mode === "random-7str") {
+    const ids: VoiceClipId[] = [];
+    for (let s = 1; s <= 7; s += 1) {
+      ids.push(`viz-rand-str-${s}` as VoiceClipId);
+    }
+    for (let f = 0; f <= 12; f += 1) {
+      ids.push(`viz-rand-fret-${f}` as VoiceClipId);
+    }
+    for (let pc = 0; pc < 12; pc += 1) {
+      ids.push(`viz-rand-note-${pc}` as VoiceClipId);
+    }
+    return ids;
+  }
+
+  const ids: VoiceClipId[] = [];
+  for (const cue of sprint.cues) {
+    ids.push(...cue.promptClipIds, ...cue.answerClipIds);
+  }
+  return ids;
 }
 
 /* ============================================================================

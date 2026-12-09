@@ -1,0 +1,540 @@
+{
+  "version": 1,
+  "model": "onnx-community/Kokoro-82M-v1.0-ONNX",
+  "dtype": "q8",
+  "voice": "af_heart",
+  "format": "m4a",
+  "encoder": "afconvert",
+  "bitrate": 48000,
+  "clipCount": 105,
+  "totalBytes": 2161972,
+  "totalDurationMs": 266123,
+  "generatedAt": "2026-12-09T19:21:59.735Z",
+  "clips": {
+    "voice-preview": {
+      "hash": "2096e1d7f7b64191",
+      "bytes": 34066,
+      "durationMs": 4704
+    },
+    "ear-key-0": {
+      "hash": "0b09d4b9637727c8",
+      "bytes": 9495,
+      "durationMs": 808
+    },
+    "ear-key-1": {
+      "hash": "c46b8e2497bfaf39",
+      "bytes": 11254,
+      "durationMs": 1052
+    },
+    "ear-key-2": {
+      "hash": "67b8b6e8e61aab99",
+      "bytes": 9564,
+      "durationMs": 795
+    },
+    "ear-key-3": {
+      "hash": "cd7f93f9ddb65007",
+      "bytes": 11226,
+      "durationMs": 1019
+    },
+    "ear-key-4": {
+      "hash": "a2b4a03987454fa9",
+      "bytes": 9517,
+      "durationMs": 793
+    },
+    "ear-key-5": {
+      "hash": "705baffbc090359f",
+      "bytes": 9631,
+      "durationMs": 817
+    },
+    "ear-key-6": {
+      "hash": "6f2154211dcd7cf9",
+      "bytes": 11806,
+      "durationMs": 1127
+    },
+    "ear-key-7": {
+      "hash": "9210d62c9dbfc19b",
+      "bytes": 9662,
+      "durationMs": 820
+    },
+    "ear-key-8": {
+      "hash": "ae69526893b2cf46",
+      "bytes": 10832,
+      "durationMs": 973
+    },
+    "ear-key-9": {
+      "hash": "9cb39445c3980a89",
+      "bytes": 8966,
+      "durationMs": 744
+    },
+    "ear-key-10": {
+      "hash": "2661530a2140e346",
+      "bytes": 11361,
+      "durationMs": 1057
+    },
+    "ear-key-11": {
+      "hash": "62f5bb131264549a",
+      "bytes": 9386,
+      "durationMs": 778
+    },
+    "ear-deg-0": {
+      "hash": "259e5c41e3f338f4",
+      "bytes": 8239,
+      "durationMs": 516
+    },
+    "ear-deg-1": {
+      "hash": "e8f79945b75962cb",
+      "bytes": 9473,
+      "durationMs": 788
+    },
+    "ear-deg-2": {
+      "hash": "6e321e7bda96f970",
+      "bytes": 7734,
+      "durationMs": 545
+    },
+    "ear-deg-3": {
+      "hash": "c501a192bdbcbda5",
+      "bytes": 9790,
+      "durationMs": 822
+    },
+    "ear-deg-4": {
+      "hash": "99810de172cd5533",
+      "bytes": 8014,
+      "durationMs": 573
+    },
+    "ear-deg-5": {
+      "hash": "6ca752d4b383118a",
+      "bytes": 7941,
+      "durationMs": 561
+    },
+    "ear-deg-6": {
+      "hash": "69b997b4ce7146ba",
+      "bytes": 9543,
+      "durationMs": 812
+    },
+    "ear-deg-7": {
+      "hash": "9a56b7d92f232db9",
+      "bytes": 8237,
+      "durationMs": 626
+    },
+    "ear-deg-8": {
+      "hash": "43dd737f9da59b57",
+      "bytes": 10434,
+      "durationMs": 844
+    },
+    "ear-deg-9": {
+      "hash": "b4f578ff55d58918",
+      "bytes": 8224,
+      "durationMs": 600
+    },
+    "ear-deg-10": {
+      "hash": "25742c4b98dbeb71",
+      "bytes": 10316,
+      "durationMs": 880
+    },
+    "ear-deg-11": {
+      "hash": "52e62bc24651d319",
+      "bytes": 8047,
+      "durationMs": 578
+    },
+    "sprint-start-drop-a-ignition": {
+      "hash": "5652d0f7a512fa1c",
+      "bytes": 36544,
+      "durationMs": 5294
+    },
+    "sprint-switch-ign-2": {
+      "hash": "8b5f7d44e787353e",
+      "bytes": 24344,
+      "durationMs": 3075
+    },
+    "sprint-switch-ign-3": {
+      "hash": "87a91f3ca36e8189",
+      "bytes": 24744,
+      "durationMs": 3150
+    },
+    "sprint-switch-ign-4": {
+      "hash": "d7e4427ffb4efcdf",
+      "bytes": 20950,
+      "durationMs": 2611
+    },
+    "sprint-skip-ign-2": {
+      "hash": "89586b5512995ead",
+      "bytes": 17564,
+      "durationMs": 1994
+    },
+    "sprint-skip-ign-3": {
+      "hash": "d77cb55a4c12dde2",
+      "bytes": 18718,
+      "durationMs": 2175
+    },
+    "sprint-skip-ign-4": {
+      "hash": "cfc4d524e9e5a7d4",
+      "bytes": 15355,
+      "durationMs": 1662
+    },
+    "sprint-complete-drop-a-ignition": {
+      "hash": "c74ae61c07612a7c",
+      "bytes": 27445,
+      "durationMs": 3629
+    },
+    "sprint-start-speed-burst-blitz": {
+      "hash": "6da6efd917a2f84f",
+      "bytes": 46099,
+      "durationMs": 6777
+    },
+    "sprint-switch-spd-2": {
+      "hash": "6c6045bf2904811b",
+      "bytes": 34028,
+      "durationMs": 4694
+    },
+    "sprint-switch-spd-3": {
+      "hash": "6f2cc7812057fe5d",
+      "bytes": 24602,
+      "durationMs": 3118
+    },
+    "sprint-skip-spd-2": {
+      "hash": "81becfffb8cee001",
+      "bytes": 26236,
+      "durationMs": 3520
+    },
+    "sprint-skip-spd-3": {
+      "hash": "7ea52796d48833b6",
+      "bytes": 18380,
+      "durationMs": 2161
+    },
+    "sprint-complete-speed-burst-blitz": {
+      "hash": "07262f925da54df3",
+      "bytes": 28509,
+      "durationMs": 3695
+    },
+    "sprint-start-neck-ear-reset": {
+      "hash": "7f8531119e58f988",
+      "bytes": 33989,
+      "durationMs": 4696
+    },
+    "sprint-switch-rst-2": {
+      "hash": "ef8fac892ff4be13",
+      "bytes": 26516,
+      "durationMs": 3327
+    },
+    "sprint-switch-rst-3": {
+      "hash": "8376fc088098538d",
+      "bytes": 26210,
+      "durationMs": 3400
+    },
+    "sprint-skip-rst-2": {
+      "hash": "c145bf0250a834b9",
+      "bytes": 20383,
+      "durationMs": 2304
+    },
+    "sprint-skip-rst-3": {
+      "hash": "531ea0c673068e1c",
+      "bytes": 20245,
+      "durationMs": 2390
+    },
+    "sprint-complete-neck-ear-reset": {
+      "hash": "9135c266f115accc",
+      "bytes": 29217,
+      "durationMs": 3840
+    },
+    "viz-a-str-7-prompt": {
+      "hash": "80f426acb93cb796",
+      "bytes": 31579,
+      "durationMs": 4266
+    },
+    "viz-a-str-7-answer": {
+      "hash": "d58816fdf0cd0a27",
+      "bytes": 25503,
+      "durationMs": 3215
+    },
+    "viz-a-str-6-prompt": {
+      "hash": "1b6b5d4ecca8845d",
+      "bytes": 28129,
+      "durationMs": 3847
+    },
+    "viz-a-str-6-answer": {
+      "hash": "47893a0ec8b17429",
+      "bytes": 21054,
+      "durationMs": 2529
+    },
+    "viz-a-str-5-prompt": {
+      "hash": "3d6c413ea3194a67",
+      "bytes": 27595,
+      "durationMs": 3842
+    },
+    "viz-a-str-5-answer": {
+      "hash": "7123d5d142f478af",
+      "bytes": 38077,
+      "durationMs": 5442
+    },
+    "viz-a-str-4-prompt": {
+      "hash": "9c838cc46582ab77",
+      "bytes": 30970,
+      "durationMs": 4363
+    },
+    "viz-a-str-4-answer": {
+      "hash": "782b4d8baf364665",
+      "bytes": 16348,
+      "durationMs": 1815
+    },
+    "viz-a-str-3-prompt": {
+      "hash": "ec92a8d4ddd606ea",
+      "bytes": 30344,
+      "durationMs": 4052
+    },
+    "viz-a-str-3-answer": {
+      "hash": "6504f381a6c0c793",
+      "bytes": 15918,
+      "durationMs": 1727
+    },
+    "viz-a-str-2-prompt": {
+      "hash": "4e71f18b99f20035",
+      "bytes": 37858,
+      "durationMs": 5573
+    },
+    "viz-a-str-2-answer": {
+      "hash": "39a66511a51fa44c",
+      "bytes": 21953,
+      "durationMs": 2666
+    },
+    "viz-a-str-1-prompt": {
+      "hash": "f18ddca0c5a15ae9",
+      "bytes": 29553,
+      "durationMs": 3908
+    },
+    "viz-a-str-1-answer": {
+      "hash": "1971690e6f47194e",
+      "bytes": 30830,
+      "durationMs": 4238
+    },
+    "viz-chunk-765-prompt": {
+      "hash": "364c4003ff6933fd",
+      "bytes": 49762,
+      "durationMs": 7372
+    },
+    "viz-chunk-765-answer": {
+      "hash": "709a12ca6d7f7a8f",
+      "bytes": 39994,
+      "durationMs": 5781
+    },
+    "viz-chunk-43-prompt": {
+      "hash": "a7ce8d86ab87105f",
+      "bytes": 33399,
+      "durationMs": 4634
+    },
+    "viz-chunk-43-answer": {
+      "hash": "f805608cedf655a0",
+      "bytes": 34729,
+      "durationMs": 4743
+    },
+    "viz-chunk-2-bump-prompt": {
+      "hash": "5eb0b46221ae36aa",
+      "bytes": 35688,
+      "durationMs": 5061
+    },
+    "viz-chunk-2-bump-answer": {
+      "hash": "7ff42e04ea5f336d",
+      "bytes": 32207,
+      "durationMs": 4439
+    },
+    "viz-chunk-1-high-prompt": {
+      "hash": "6f87c538599cc6c2",
+      "bytes": 32925,
+      "durationMs": 4464
+    },
+    "viz-chunk-1-high-answer": {
+      "hash": "f53479f309b0611b",
+      "bytes": 52421,
+      "durationMs": 7840
+    },
+    "viz-barre-epic-prompt": {
+      "hash": "e266af4e6cea18e7",
+      "bytes": 56861,
+      "durationMs": 8549
+    },
+    "viz-barre-epic-answer": {
+      "hash": "fcd2064c11b70b9c",
+      "bytes": 45029,
+      "durationMs": 6418
+    },
+    "viz-barre-phrygian-prompt": {
+      "hash": "f6139d1b8a28a285",
+      "bytes": 48072,
+      "durationMs": 7198
+    },
+    "viz-barre-phrygian-answer": {
+      "hash": "3dd4b06a61c93f48",
+      "bytes": 27666,
+      "durationMs": 3608
+    },
+    "viz-barre-breakdown-prompt": {
+      "hash": "3349941e6002d51c",
+      "bytes": 42071,
+      "durationMs": 6081
+    },
+    "viz-barre-breakdown-answer": {
+      "hash": "5c33833c407f9371",
+      "bytes": 43347,
+      "durationMs": 6208
+    },
+    "viz-rand-str-7": {
+      "hash": "edd24ae6977b522b",
+      "bytes": 13618,
+      "durationMs": 1366
+    },
+    "viz-rand-str-6": {
+      "hash": "3ae31a3d502c866c",
+      "bytes": 12484,
+      "durationMs": 1179
+    },
+    "viz-rand-str-5": {
+      "hash": "1c3df7e5e50b4325",
+      "bytes": 11344,
+      "durationMs": 1034
+    },
+    "viz-rand-str-4": {
+      "hash": "603032eef8d3dbe6",
+      "bytes": 11666,
+      "durationMs": 1094
+    },
+    "viz-rand-str-3": {
+      "hash": "e87569d927b999b2",
+      "bytes": 11966,
+      "durationMs": 1128
+    },
+    "viz-rand-str-2": {
+      "hash": "fda80196369a802c",
+      "bytes": 13039,
+      "durationMs": 1302
+    },
+    "viz-rand-str-1": {
+      "hash": "14cf4bcf8ebc7d98",
+      "bytes": 13582,
+      "durationMs": 1355
+    },
+    "viz-rand-fret-0": {
+      "hash": "052661effe8d4681",
+      "bytes": 17249,
+      "durationMs": 1927
+    },
+    "viz-rand-fret-1": {
+      "hash": "dc51f15d324e9347",
+      "bytes": 15473,
+      "durationMs": 1571
+    },
+    "viz-rand-fret-2": {
+      "hash": "e2c7e9eff4ba8f5d",
+      "bytes": 15730,
+      "durationMs": 1630
+    },
+    "viz-rand-fret-3": {
+      "hash": "01d2326cb640d10b",
+      "bytes": 16547,
+      "durationMs": 1753
+    },
+    "viz-rand-fret-4": {
+      "hash": "f4c7b53dfc6358e5",
+      "bytes": 15910,
+      "durationMs": 1646
+    },
+    "viz-rand-fret-5": {
+      "hash": "72bf91ab555ffe27",
+      "bytes": 16374,
+      "durationMs": 1739
+    },
+    "viz-rand-fret-6": {
+      "hash": "00a237804bcbc5c4",
+      "bytes": 15668,
+      "durationMs": 1709
+    },
+    "viz-rand-fret-7": {
+      "hash": "8d3e331f87e84169",
+      "bytes": 16891,
+      "durationMs": 1826
+    },
+    "viz-rand-fret-8": {
+      "hash": "1e64dfd50e555a0f",
+      "bytes": 15705,
+      "durationMs": 1628
+    },
+    "viz-rand-fret-9": {
+      "hash": "8e342082cf49cf52",
+      "bytes": 16282,
+      "durationMs": 1781
+    },
+    "viz-rand-fret-10": {
+      "hash": "07cc87615f635e80",
+      "bytes": 16083,
+      "durationMs": 1690
+    },
+    "viz-rand-fret-11": {
+      "hash": "205ef6da15a0e572",
+      "bytes": 17125,
+      "durationMs": 1886
+    },
+    "viz-rand-fret-12": {
+      "hash": "1617b0095a6af199",
+      "bytes": 16605,
+      "durationMs": 1770
+    },
+    "viz-rand-note-0": {
+      "hash": "63a0b408c2b1fb56",
+      "bytes": 9190,
+      "durationMs": 734
+    },
+    "viz-rand-note-1": {
+      "hash": "cd6753af92a999f9",
+      "bytes": 10569,
+      "durationMs": 956
+    },
+    "viz-rand-note-2": {
+      "hash": "29219ebb55c0c1c6",
+      "bytes": 9347,
+      "durationMs": 731
+    },
+    "viz-rand-note-3": {
+      "hash": "d4dcdad865e90eb0",
+      "bytes": 11037,
+      "durationMs": 977
+    },
+    "viz-rand-note-4": {
+      "hash": "b28b7b4f34f33a9a",
+      "bytes": 8980,
+      "durationMs": 691
+    },
+    "viz-rand-note-5": {
+      "hash": "ddfe25ada21cfbbe",
+      "bytes": 9488,
+      "durationMs": 772
+    },
+    "viz-rand-note-6": {
+      "hash": "1418ff11a80988c5",
+      "bytes": 11135,
+      "durationMs": 987
+    },
+    "viz-rand-note-7": {
+      "hash": "296802e907fce822",
+      "bytes": 9608,
+      "durationMs": 795
+    },
+    "viz-rand-note-8": {
+      "hash": "1bf90d02a8cd51b4",
+      "bytes": 10994,
+      "durationMs": 992
+    },
+    "viz-rand-note-9": {
+      "hash": "2ac4bc133b7c1abc",
+      "bytes": 9057,
+      "durationMs": 724
+    },
+    "viz-rand-note-10": {
+      "hash": "9470665a095bddd5",
+      "bytes": 11078,
+      "durationMs": 981
+    },
+    "viz-rand-note-11": {
+      "hash": "5d8f6493740dcfe5",
+      "bytes": 9430,
+      "durationMs": 746
+    }
+  }
+}

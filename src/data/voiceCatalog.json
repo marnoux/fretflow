@@ -1,0 +1,319 @@
+{
+  "version": 1,
+  "defaultVoice": "af_heart",
+  "format": "m4a",
+  "clips": {
+    "voice-preview": {
+      "group": "system",
+      "text": "FretFlow voice coach ready. Take a breath, relax your hands, and let's lock in.",
+      "speed": 0.96
+    },
+
+    "ear-key-0": { "group": "ear-trainer", "text": "Key of C.", "speed": 0.96 },
+    "ear-key-1": { "group": "ear-trainer", "text": "Key of D flat.", "speed": 0.96 },
+    "ear-key-2": { "group": "ear-trainer", "text": "Key of D.", "speed": 0.96 },
+    "ear-key-3": { "group": "ear-trainer", "text": "Key of E flat.", "speed": 0.96 },
+    "ear-key-4": { "group": "ear-trainer", "text": "Key of E.", "speed": 0.96 },
+    "ear-key-5": { "group": "ear-trainer", "text": "Key of F.", "speed": 0.96 },
+    "ear-key-6": { "group": "ear-trainer", "text": "Key of G flat.", "speed": 0.96 },
+    "ear-key-7": { "group": "ear-trainer", "text": "Key of G.", "speed": 0.96 },
+    "ear-key-8": { "group": "ear-trainer", "text": "Key of A flat.", "speed": 0.96 },
+    "ear-key-9": { "group": "ear-trainer", "text": "Key of A.", "speed": 0.96 },
+    "ear-key-10": { "group": "ear-trainer", "text": "Key of B flat.", "speed": 0.96 },
+    "ear-key-11": { "group": "ear-trainer", "text": "Key of B.", "speed": 0.96 },
+
+    "ear-deg-0": { "group": "ear-trainer", "text": "One.", "speed": 0.98 },
+    "ear-deg-1": { "group": "ear-trainer", "text": "Flat two.", "speed": 0.98 },
+    "ear-deg-2": { "group": "ear-trainer", "text": "Two.", "speed": 0.98 },
+    "ear-deg-3": { "group": "ear-trainer", "text": "Flat three.", "speed": 0.98 },
+    "ear-deg-4": { "group": "ear-trainer", "text": "Three.", "speed": 0.98 },
+    "ear-deg-5": { "group": "ear-trainer", "text": "Four.", "speed": 0.98 },
+    "ear-deg-6": { "group": "ear-trainer", "text": "Sharp four.", "speed": 0.98 },
+    "ear-deg-7": { "group": "ear-trainer", "text": "Five.", "speed": 0.98 },
+    "ear-deg-8": { "group": "ear-trainer", "text": "Flat six.", "speed": 0.98 },
+    "ear-deg-9": { "group": "ear-trainer", "text": "Six.", "speed": 0.98 },
+    "ear-deg-10": { "group": "ear-trainer", "text": "Flat seven.", "speed": 0.98 },
+    "ear-deg-11": { "group": "ear-trainer", "text": "Seven.", "speed": 0.98 },
+
+    "sprint-start-drop-a-ignition": {
+      "group": "micro-sprints",
+      "text": "Starting eight-minute Drop A Ignition. First two minutes: seventh-string palm-mute lock.",
+      "speed": 1.0
+    },
+    "sprint-switch-ign-2": {
+      "group": "micro-sprints",
+      "text": "Switch! Next two minutes: two-string legato island.",
+      "speed": 1.0
+    },
+    "sprint-switch-ign-3": {
+      "group": "micro-sprints",
+      "text": "Switch! Next two minutes: seventh-to-fifth string skipping.",
+      "speed": 1.0
+    },
+    "sprint-switch-ign-4": {
+      "group": "micro-sprints",
+      "text": "Switch! Next two minutes: Phrygian riff jam.",
+      "speed": 1.0
+    },
+    "sprint-skip-ign-2": {
+      "group": "micro-sprints",
+      "text": "Next: two-string legato island.",
+      "speed": 1.0
+    },
+    "sprint-skip-ign-3": {
+      "group": "micro-sprints",
+      "text": "Next: seventh-to-fifth string skipping.",
+      "speed": 1.0
+    },
+    "sprint-skip-ign-4": {
+      "group": "micro-sprints",
+      "text": "Next: Phrygian riff jam.",
+      "speed": 1.0
+    },
+    "sprint-complete-drop-a-ignition": {
+      "group": "micro-sprints",
+      "text": "Circuit complete! Great job on eight-minute Drop A Ignition.",
+      "speed": 0.98
+    },
+
+    "sprint-start-speed-burst-blitz": {
+      "group": "micro-sprints",
+      "text": "Starting six-minute Speed-Burst Blitz. First two minutes: three-notes-per-string alternate picking, fifth position.",
+      "speed": 1.0
+    },
+    "sprint-switch-spd-2": {
+      "group": "micro-sprints",
+      "text": "Switch! Next two minutes: speed-burst, plus twenty-five B P M sprints.",
+      "speed": 1.0
+    },
+    "sprint-switch-spd-3": {
+      "group": "micro-sprints",
+      "text": "Switch! Next two minutes: syncopated breakdown mutes.",
+      "speed": 1.0
+    },
+    "sprint-skip-spd-2": {
+      "group": "micro-sprints",
+      "text": "Next: speed-burst, plus twenty-five B P M sprints.",
+      "speed": 1.0
+    },
+    "sprint-skip-spd-3": {
+      "group": "micro-sprints",
+      "text": "Next: syncopated breakdown mutes.",
+      "speed": 1.0
+    },
+    "sprint-complete-speed-burst-blitz": {
+      "group": "micro-sprints",
+      "text": "Circuit complete! Great job on six-minute Speed-Burst Blitz.",
+      "speed": 0.98
+    },
+
+    "sprint-start-neck-ear-reset": {
+      "group": "micro-sprints",
+      "text": "Starting six-minute Neck and Ear Reset. First two minutes: root A anchor sweep.",
+      "speed": 1.0
+    },
+    "sprint-switch-rst-2": {
+      "group": "micro-sprints",
+      "text": "Switch! Next two minutes: harmonic minor color targets.",
+      "speed": 1.0
+    },
+    "sprint-switch-rst-3": {
+      "group": "micro-sprints",
+      "text": "Switch! Next two minutes: one-finger Drop A barre riffs.",
+      "speed": 1.0
+    },
+    "sprint-skip-rst-2": {
+      "group": "micro-sprints",
+      "text": "Next: harmonic minor color targets.",
+      "speed": 1.0
+    },
+    "sprint-skip-rst-3": {
+      "group": "micro-sprints",
+      "text": "Next: one-finger Drop A barre riffs.",
+      "speed": 1.0
+    },
+    "sprint-complete-neck-ear-reset": {
+      "group": "micro-sprints",
+      "text": "Circuit complete! Great job on six-minute Neck and Ear Reset.",
+      "speed": 0.98
+    },
+
+    "viz-a-str-7-prompt": {
+      "group": "commute-viz",
+      "text": "Close your eyes. Picture the seventh string, Low A. Where are your A roots?",
+      "speed": 0.94
+    },
+    "viz-a-str-7-answer": {
+      "group": "commute-viz",
+      "text": "Open fret zero, and the double dot on fret twelve.",
+      "speed": 0.95
+    },
+    "viz-a-str-6-prompt": {
+      "group": "commute-viz",
+      "text": "Jump to the sixth string, E. Picture the A root inlay dot.",
+      "speed": 0.94
+    },
+    "viz-a-str-6-answer": {
+      "group": "commute-viz",
+      "text": "Fret five, and fret seventeen an octave up.",
+      "speed": 0.95
+    },
+    "viz-a-str-5-prompt": {
+      "group": "commute-viz",
+      "text": "Now picture the fifth string mirror of your seventh string. Where is A?",
+      "speed": 0.94
+    },
+    "viz-a-str-5-answer": {
+      "group": "commute-viz",
+      "text": "Exact mirror: open fret zero and fret twelve. Zero fret shift from string seven.",
+      "speed": 0.95
+    },
+    "viz-a-str-4-prompt": {
+      "group": "commute-viz",
+      "text": "Move to the fourth string, D. Add two frets from string six, fret five.",
+      "speed": 0.94
+    },
+    "viz-a-str-4-answer": {
+      "group": "commute-viz",
+      "text": "Fret seven, and fret nineteen.",
+      "speed": 0.95
+    },
+    "viz-a-str-3-prompt": {
+      "group": "commute-viz",
+      "text": "Picture the third string, G. Add two frets from the open fifth string.",
+      "speed": 0.94
+    },
+    "viz-a-str-3-answer": {
+      "group": "commute-viz",
+      "text": "Fret two, and fret fourteen.",
+      "speed": 0.95
+    },
+    "viz-a-str-2-prompt": {
+      "group": "commute-viz",
+      "text": "Watch the B-string bump! From fourth string fret seven, add three frets onto the second string.",
+      "speed": 0.94
+    },
+    "viz-a-str-2-answer": {
+      "group": "commute-viz",
+      "text": "Fret ten on the B string, and fret twenty-two.",
+      "speed": 0.95
+    },
+    "viz-a-str-1-prompt": {
+      "group": "commute-viz",
+      "text": "Finish on the first string, High E. Same frets as the sixth string.",
+      "speed": 0.94
+    },
+    "viz-a-str-1-answer": {
+      "group": "commute-viz",
+      "text": "Fret five, and fret seventeen. Full seven-string A map locked in!",
+      "speed": 0.95
+    },
+
+    "viz-chunk-765-prompt": {
+      "group": "commute-viz",
+      "text": "Picture A natural minor in fifth position on strings seven, six, and five. What finger shape repeats three times?",
+      "speed": 0.94
+    },
+    "viz-chunk-765-answer": {
+      "group": "commute-viz",
+      "text": "Five, seven, eight — index, ring, pinky. Identical on strings seven, six, and five.",
+      "speed": 0.95
+    },
+    "viz-chunk-43-prompt": {
+      "group": "commute-viz",
+      "text": "Cross to strings four and three, D and G. Feel the wide whole-step stretch.",
+      "speed": 0.94
+    },
+    "viz-chunk-43-answer": {
+      "group": "commute-viz",
+      "text": "Five, seven, nine — wide one, two, four stretch on both strings four and three.",
+      "speed": 0.95
+    },
+    "viz-chunk-2-bump-prompt": {
+      "group": "commute-viz",
+      "text": "Hit the B-string bump! Shift your whole index finger up one fret onto the second string.",
+      "speed": 0.94
+    },
+    "viz-chunk-2-bump-answer": {
+      "group": "commute-viz",
+      "text": "Six, eight, ten — same wide one, two, four shape shifted up one fret.",
+      "speed": 0.95
+    },
+    "viz-chunk-1-high-prompt": {
+      "group": "commute-viz",
+      "text": "Top it off on the first string, High E, landing cleanly on the high D.",
+      "speed": 0.94
+    },
+    "viz-chunk-1-high-answer": {
+      "group": "commute-viz",
+      "text": "Seven, eight, ten — half-whole one, two, four shape. Notice frets five, seven, eight, ten hit every inlay dot except nine.",
+      "speed": 0.95
+    },
+
+    "viz-barre-epic-prompt": {
+      "group": "commute-viz",
+      "text": "Picture your index finger barring strings seven, six, and five for Epic Minor: open, eight, ten, seven. What power chords are those?",
+      "speed": 0.94
+    },
+    "viz-barre-epic-answer": {
+      "group": "commute-viz",
+      "text": "A five, F five, G five, E five. Notice eight and ten sit right around the ninth fret dot.",
+      "speed": 0.95
+    },
+    "viz-barre-phrygian-prompt": {
+      "group": "commute-viz",
+      "text": "Picture Crushing Phrygian across strings seven, six, five: zero, one, three, one. Feel the half-step crush.",
+      "speed": 0.94
+    },
+    "viz-barre-phrygian-answer": {
+      "group": "commute-viz",
+      "text": "A five, B flat five, C five, back to B flat five.",
+      "speed": 0.95
+    },
+    "viz-barre-breakdown-prompt": {
+      "group": "commute-viz",
+      "text": "Picture Dissonant Breakdown: zero, six, one, zero. Which evil interval lives at fret six?",
+      "speed": 0.94
+    },
+    "viz-barre-breakdown-answer": {
+      "group": "commute-viz",
+      "text": "E flat five — the tritone! Slamming from fret six down to fret one B flat, then open A.",
+      "speed": 0.95
+    },
+
+    "viz-rand-str-7": { "group": "commute-viz-random", "text": "Seventh string, Low A.", "speed": 0.95 },
+    "viz-rand-str-6": { "group": "commute-viz-random", "text": "Sixth string, E.", "speed": 0.95 },
+    "viz-rand-str-5": { "group": "commute-viz-random", "text": "Fifth string, A.", "speed": 0.95 },
+    "viz-rand-str-4": { "group": "commute-viz-random", "text": "Fourth string, D.", "speed": 0.95 },
+    "viz-rand-str-3": { "group": "commute-viz-random", "text": "Third string, G.", "speed": 0.95 },
+    "viz-rand-str-2": { "group": "commute-viz-random", "text": "Second string, B.", "speed": 0.95 },
+    "viz-rand-str-1": { "group": "commute-viz-random", "text": "First string, High E.", "speed": 0.95 },
+
+    "viz-rand-fret-0": { "group": "commute-viz-random", "text": "Open string. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-1": { "group": "commute-viz-random", "text": "Fret one. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-2": { "group": "commute-viz-random", "text": "Fret two. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-3": { "group": "commute-viz-random", "text": "Fret three. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-4": { "group": "commute-viz-random", "text": "Fret four. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-5": { "group": "commute-viz-random", "text": "Fret five. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-6": { "group": "commute-viz-random", "text": "Fret six. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-7": { "group": "commute-viz-random", "text": "Fret seven. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-8": { "group": "commute-viz-random", "text": "Fret eight. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-9": { "group": "commute-viz-random", "text": "Fret nine. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-10": { "group": "commute-viz-random", "text": "Fret ten. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-11": { "group": "commute-viz-random", "text": "Fret eleven. What note is that?", "speed": 0.95 },
+    "viz-rand-fret-12": { "group": "commute-viz-random", "text": "Fret twelve. What note is that?", "speed": 0.95 },
+
+    "viz-rand-note-0": { "group": "commute-viz-random", "text": "That's C.", "speed": 0.96 },
+    "viz-rand-note-1": { "group": "commute-viz-random", "text": "That's C sharp.", "speed": 0.96 },
+    "viz-rand-note-2": { "group": "commute-viz-random", "text": "That's D.", "speed": 0.96 },
+    "viz-rand-note-3": { "group": "commute-viz-random", "text": "That's E flat.", "speed": 0.96 },
+    "viz-rand-note-4": { "group": "commute-viz-random", "text": "That's E.", "speed": 0.96 },
+    "viz-rand-note-5": { "group": "commute-viz-random", "text": "That's F.", "speed": 0.96 },
+    "viz-rand-note-6": { "group": "commute-viz-random", "text": "That's F sharp.", "speed": 0.96 },
+    "viz-rand-note-7": { "group": "commute-viz-random", "text": "That's G.", "speed": 0.96 },
+    "viz-rand-note-8": { "group": "commute-viz-random", "text": "That's A flat.", "speed": 0.96 },
+    "viz-rand-note-9": { "group": "commute-viz-random", "text": "That's A.", "speed": 0.96 },
+    "viz-rand-note-10": { "group": "commute-viz-random", "text": "That's B flat.", "speed": 0.96 },
+    "viz-rand-note-11": { "group": "commute-viz-random", "text": "That's B.", "speed": 0.96 }
+  }
+}

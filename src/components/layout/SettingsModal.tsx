@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
+  CheckCircle2,
   Cloud,
   CloudAlert,
   CloudOff,
@@ -7,15 +8,25 @@ import {
   Keyboard,
   Loader2,
   LogOut,
+  Play,
   RefreshCw,
   Share,
   Smartphone,
+  Square,
   Upload,
   Volume2,
   X,
 } from "lucide-react";
 import type { UserPreferences } from "../../types/practice";
 import type { SyncStatus } from "../../context/PracticeContext";
+import {
+  getVoiceCacheStatus,
+  preloadAllVoiceClips,
+  speakVoiceClip,
+  stopVoiceCoach,
+  unlockVoiceCoach,
+  type VoiceCacheStatus,
+} from "../../utils/voiceCoach";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -68,19 +79,37 @@ export function SettingsModal({
     ok: boolean;
     message: string;
   } | null>(null);
+  const [voiceCache, setVoiceCache] = useState<VoiceCacheStatus | null>(null);
+  const [isCachingVoice, setIsCachingVoice] = useState(false);
+  const [voiceCacheProgress, setVoiceCacheProgress] = useState<{
+    loaded: number;
+    total: number;
+  } | null>(null);
+  const [isPreviewingVoice, setIsPreviewingVoice] = useState(false);
 
   useEffect(() => {
     if (!isOpen) {
       return;
     }
     setImportStatus(null);
+    let alive = true;
+    void getVoiceCacheStatus().then((status) => {
+      if (alive) {
+        setVoiceCache(status);
+      }
+    });
     const handleEsc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         onClose();
       }
     };
     window.addEventListener("keydown", handleEsc);
-    return () => window.removeEventListener("keydown", handleEsc);
+    return () => {
+      alive = false;
+      stopVoiceCoach();
+      setIsPreviewingVoice(false);
+      window.removeEventListener("keydown", handleEsc);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) {
@@ -120,6 +149,33 @@ export function SettingsModal({
         ok: false,
         message: "Could not read the selected file.",
       });
+    }
+  };
+
+  const handlePreviewVoice = () => {
+    if (isPreviewingVoice) {
+      stopVoiceCoach();
+      setIsPreviewingVoice(false);
+      return;
+    }
+    unlockVoiceCoach();
+    setIsPreviewingVoice(true);
+    speakVoiceClip("voice-preview", {
+      volume: preferences.masterVolume,
+      onEnd: () => setIsPreviewingVoice(false),
+    });
+  };
+
+  const handleDownloadVoicePack = async () => {
+    if (isCachingVoice) return;
+    setIsCachingVoice(true);
+    try {
+      await preloadAllVoiceClips((p) => setVoiceCacheProgress(p));
+      const status = await getVoiceCacheStatus();
+      setVoiceCache(status);
+    } finally {
+      setIsCachingVoice(false);
+      setVoiceCacheProgress(null);
     }
   };
 
@@ -345,6 +401,100 @@ export function SettingsModal({
               }
               className="calm-slider mt-2 w-full"
             />
+          </div>
+
+          {/* Kokoro Voice Coach Offline Pack */}
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+                  <Volume2
+                    className="h-3.5 w-3.5 text-indigo-400"
+                    aria-hidden="true"
+                  />
+                  <span>Voice Coach (Kokoro Neural Pack)</span>
+                </div>
+                <p className="mt-1 text-xs leading-relaxed text-zinc-400">
+                  Pre-generated studio voice clips played through Web Audio for
+                  Closed-Eye Viz, Ear Trainer Pocket Mode, and Micro-Sprints.
+                </p>
+                {voiceCache?.cacheSupported && (
+                  <p className="mt-1.5 inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+                    {voiceCache.isFullyCached ? (
+                      <>
+                        <CheckCircle2
+                          className="h-3.5 w-3.5 text-teal-400"
+                          aria-hidden="true"
+                        />
+                        <span className="text-teal-300">
+                          Offline ready ({voiceCache.cachedCount}/
+                          {voiceCache.totalCount} clips cached)
+                        </span>
+                      </>
+                    ) : (
+                      <span>
+                        {voiceCache.cachedCount}/{voiceCache.totalCount} clips
+                        cached offline (auto-caches as you listen)
+                      </span>
+                    )}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                id="btn-test-voice-coach"
+                type="button"
+                onClick={handlePreviewVoice}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-3 py-1.5 text-xs font-semibold text-indigo-200 transition-colors hover:bg-indigo-500/25 touch-manipulation"
+              >
+                {isPreviewingVoice ? (
+                  <>
+                    <Square
+                      className="h-3 w-3 fill-current"
+                      aria-hidden="true"
+                    />
+                    Stop Preview
+                  </>
+                ) : (
+                  <>
+                    <Play
+                      className="h-3 w-3 fill-current"
+                      aria-hidden="true"
+                    />
+                    Test Voice
+                  </>
+                )}
+              </button>
+
+              {voiceCache?.cacheSupported && !voiceCache.isFullyCached && (
+                <button
+                  id="btn-download-voice-pack"
+                  type="button"
+                  disabled={isCachingVoice}
+                  onClick={() => void handleDownloadVoicePack()}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800 disabled:opacity-60 touch-manipulation"
+                >
+                  {isCachingVoice ? (
+                    <>
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin text-indigo-300"
+                        aria-hidden="true"
+                      />
+                      {voiceCacheProgress
+                        ? `Caching ${voiceCacheProgress.loaded}/${voiceCacheProgress.total}…`
+                        : "Caching…"}
+                    </>
+                  ) : (
+                    <>
+                      <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      Download All for Offline
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Export / Import JSON */}

@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "pb:setup": "node scripts/setup-pocketbase.mjs",
+    "voice:generate": "node scripts/generate-voice-pack.mjs",
     "generate-pwa-assets": "pwa-assets-generator --config pwa-assets.config.ts"
   },
   "dependencies": {

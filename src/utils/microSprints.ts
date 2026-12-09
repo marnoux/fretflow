@@ -1,4 +1,13 @@
 import type { PracticeBucket, PracticeGrooveStyle } from "../types/practice";
+import {
+  VOICE_CLIPS,
+  prefetchVoiceClips,
+  speakVoiceClip,
+  speakVoiceClips,
+  stopVoiceCoach,
+  unlockVoiceCoach,
+  type VoiceClipId,
+} from "./voiceCoach";
 
 export interface MicroSprintBlock {
   id: string;
@@ -143,17 +152,63 @@ export function getCircuitTotalMinutes(circuit: MicroSprintCircuit): number {
   return circuit.blocks.reduce((sum, b) => sum + b.minutes, 0);
 }
 
-export function speakSprintTransition(text: string): void {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+function toVoiceClipId(id: string): VoiceClipId | null {
+  return id in VOICE_CLIPS ? (id as VoiceClipId) : null;
+}
+
+export function getSprintStartClipId(circuitId: string): VoiceClipId | null {
+  return toVoiceClipId(`sprint-start-${circuitId}`);
+}
+
+export function getSprintSwitchClipId(blockId: string): VoiceClipId | null {
+  return toVoiceClipId(`sprint-switch-${blockId}`);
+}
+
+export function getSprintSkipClipId(blockId: string): VoiceClipId | null {
+  return toVoiceClipId(`sprint-skip-${blockId}`);
+}
+
+export function getSprintCompleteClipId(circuitId: string): VoiceClipId | null {
+  return toVoiceClipId(`sprint-complete-${circuitId}`);
+}
+
+export function prefetchCircuitVoiceClips(circuit: MicroSprintCircuit): void {
+  const ids: VoiceClipId[] = [];
+  const startId = getSprintStartClipId(circuit.id);
+  if (startId) ids.push(startId);
+  const completeId = getSprintCompleteClipId(circuit.id);
+  if (completeId) ids.push(completeId);
+  for (const block of circuit.blocks.slice(1)) {
+    const switchId = getSprintSwitchClipId(block.id);
+    if (switchId) ids.push(switchId);
+    const skipId = getSprintSkipClipId(block.id);
+    if (skipId) ids.push(skipId);
+  }
+  prefetchVoiceClips(ids);
+}
+
+export function unlockSprintVoice(): void {
+  unlockVoiceCoach();
+}
+
+export function stopSprintVoice(): void {
+  stopVoiceCoach();
+}
+
+export function speakSprintTransition(
+  text: string,
+  options?: { clipId?: VoiceClipId | null; volume?: number },
+): void {
+  const volume = options?.volume ?? 0.9;
+  if (options?.clipId) {
+    speakVoiceClip(options.clipId, {
+      volume,
+      fallbackText: text,
+    });
     return;
   }
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = 1.0;
-    utter.volume = 0.9;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // Ignore speech synthesis restrictions on locked mobile browsers
-  }
+  speakVoiceClips([], {
+    volume,
+    fallbackText: text,
+  });
 }

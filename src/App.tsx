@@ -18,7 +18,14 @@ import {
   MICRO_SPRINT_CIRCUITS,
   getCircuitById,
   getCircuitTotalMinutes,
+  getSprintCompleteClipId,
+  getSprintSkipClipId,
+  getSprintStartClipId,
+  getSprintSwitchClipId,
+  prefetchCircuitVoiceClips,
   speakSprintTransition,
+  stopSprintVoice,
+  unlockSprintVoice,
   type MicroSprintBlock,
 } from "./utils/microSprints";
 import type {
@@ -106,12 +113,14 @@ function AuthenticatedApp() {
     circuitId: MICRO_SPRINT_CIRCUITS[0].id,
     blockIdx: 0,
     voice: true,
+    masterVolume: 0.85,
   });
   circuitStateRef.current = {
     active: isCircuitActive,
     circuitId: selectedCircuitId,
     blockIdx: circuitBlockIndex,
     voice: circuitVoiceCues,
+    masterVolume: state.preferences.masterVolume,
   };
 
   const practiceWorkspaceRef = useRef<HTMLDivElement | null>(null);
@@ -185,6 +194,10 @@ function AuthenticatedApp() {
           if (cState.voice) {
             speakSprintTransition(
               `Switch! Next ${nextBlock.minutes} minutes: ${nextBlock.title}`,
+              {
+                clipId: getSprintSwitchClipId(nextBlock.id),
+                volume: cState.masterVolume,
+              },
             );
           }
           // Brief delay so the chime rings cleanly before restarting the 2:00 ring
@@ -198,7 +211,10 @@ function AuthenticatedApp() {
         setIsCircuitActive(false);
         setCircuitBlockIndex(0);
         if (cState.voice) {
-          speakSprintTransition(`Circuit complete! Great job on ${circuit.name}.`);
+          speakSprintTransition(`Circuit complete! Great job on ${circuit.name}.`, {
+            clipId: getSprintCompleteClipId(circuit.id),
+            volume: cState.masterVolume,
+          });
         }
         setQuickLogDuration(getCircuitTotalMinutes(circuit) * 60);
         setQuickLogSectionHint(
@@ -230,35 +246,51 @@ function AuthenticatedApp() {
   const handleStartCircuit = useCallback(
     (circuitId: string) => {
       metronome.unlockAudio();
+      unlockSprintVoice();
       const circuit = getCircuitById(circuitId);
       const firstBlock = circuit.blocks[0];
       if (!firstBlock) return;
+      prefetchCircuitVoiceClips(circuit);
       setSelectedCircuitId(circuitId);
       setIsCircuitActive(true);
       setCircuitBlockIndex(0);
       if (circuitVoiceCues) {
         speakSprintTransition(
           `Starting ${circuit.name}. First 2 minutes: ${firstBlock.title}`,
+          {
+            clipId: getSprintStartClipId(circuit.id),
+            volume: state.preferences.masterVolume,
+          },
         );
       }
       applyCircuitBlock(firstBlock, true);
     },
-    [applyCircuitBlock, circuitVoiceCues, metronome],
+    [
+      applyCircuitBlock,
+      circuitVoiceCues,
+      metronome,
+      state.preferences.masterVolume,
+    ],
   );
 
   const handleSkipCircuitBlock = useCallback(() => {
+    unlockSprintVoice();
     const circuit = getCircuitById(selectedCircuitId);
     const nextIdx = circuitBlockIndex + 1;
     if (nextIdx >= circuit.blocks.length) {
       setIsCircuitActive(false);
       setCircuitBlockIndex(0);
+      stopSprintVoice();
       timer.pause();
       return;
     }
     const nextBlock = circuit.blocks[nextIdx];
     setCircuitBlockIndex(nextIdx);
     if (circuitVoiceCues) {
-      speakSprintTransition(`Next: ${nextBlock.title}`);
+      speakSprintTransition(`Next: ${nextBlock.title}`, {
+        clipId: getSprintSkipClipId(nextBlock.id),
+        volume: state.preferences.masterVolume,
+      });
     }
     applyCircuitBlock(nextBlock, false);
   }, [
@@ -266,12 +298,14 @@ function AuthenticatedApp() {
     circuitBlockIndex,
     circuitVoiceCues,
     selectedCircuitId,
+    state.preferences.masterVolume,
     timer,
   ]);
 
   const handleStopCircuit = useCallback(() => {
     setIsCircuitActive(false);
     setCircuitBlockIndex(0);
+    stopSprintVoice();
     timer.pause();
   }, [timer]);
 

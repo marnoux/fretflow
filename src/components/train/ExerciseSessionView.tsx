@@ -51,6 +51,14 @@ import {
 } from "../../utils/earTrainerTheory";
 import { useVoicePitchDetector } from "../../hooks/useVoicePitchDetector";
 import {
+  prefetchVoiceClips,
+  speakVoiceClip,
+  speakVoiceClips,
+  stopVoiceCoach,
+  unlockVoiceCoach,
+  type VoiceClipId,
+} from "../../utils/voiceCoach";
+import {
   SonofieldCircle,
   type CircleNodeFeedback,
 } from "./SonofieldCircle";
@@ -110,21 +118,10 @@ export interface ExerciseSessionViewProps {
   onExit: () => void;
 }
 
-function speakText(text: string): void {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    return;
-  }
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.rate = 0.96;
-    utter.pitch = 1.0;
-    utter.volume = 0.95;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // ignore speech synthesis restrictions
-  }
-}
+const EAR_TRAINER_VOICE_CLIPS: readonly VoiceClipId[] = [
+  ...Array.from({ length: 12 }, (_, pc) => `ear-key-${pc}` as VoiceClipId),
+  ...Array.from({ length: 12 }, (_, deg) => `ear-deg-${deg}` as VoiceClipId),
+];
 
 export function ExerciseSessionView({
   mode,
@@ -184,13 +181,7 @@ export function ExerciseSessionView({
     return () => {
       audioEngine.stopDrone(0.15);
       audioEngine.stopActiveNotes();
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // ignore
-        }
-      }
+      stopVoiceCoach();
     };
   }, [audioEngine]);
 
@@ -466,13 +457,7 @@ export function ExerciseSessionView({
       pocketRafRef.current = null;
     }
     audioEngine.stopActiveNotes();
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
-    }
+    stopVoiceCoach();
   }, [audioEngine]);
 
   // Reset and kick off a fresh session when mode or preset changes
@@ -972,7 +957,10 @@ export function ExerciseSessionView({
       }
       const keyName = getKeyMeta(currentRoot).label.replace("♭", " flat");
       if (s.pocketSpeakAnswers) {
-        speakText(`Key of ${keyName}`);
+        speakVoiceClip(`ear-key-${currentRoot}` as VoiceClipId, {
+          volume: Math.max(0.35, Math.min(1, s.noteVolume)),
+          fallbackText: `Key of ${keyName}`,
+        });
       }
 
       const waitCadence = window.setTimeout(() => {
@@ -1050,12 +1038,19 @@ export function ExerciseSessionView({
         setPocketProgress(1);
         onPocketPromptHeard();
 
-        // Speak answer via Web Speech API if enabled
+        // Speak answer via Kokoro Web Audio voice pack if enabled
         if (s.pocketSpeakAnswers) {
           const spoken = notes
             .map((n) => SCALE_DEGREES_BY_SEMITONE[n.semitone].spokenName)
             .join(", ");
-          speakText(spoken);
+          const clipIds = notes.map(
+            (n) => `ear-deg-${n.semitone}` as VoiceClipId,
+          );
+          speakVoiceClips(clipIds, {
+            gapMs: 145,
+            volume: Math.max(0.35, Math.min(1, s.noteVolume)),
+            fallbackText: spoken,
+          });
         }
 
         // Replay + illuminate the revealed degree(s) on the circle
@@ -1098,6 +1093,8 @@ export function ExerciseSessionView({
       return;
     }
     audioEngine.unlock();
+    unlockVoiceCoach();
+    prefetchVoiceClips(EAR_TRAINER_VOICE_CLIPS);
     if (settings.droneEnabled) {
       audioEngine.startDrone(activeRootPc, settings.droneMode, settings.tuning);
     }

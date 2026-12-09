@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
+  Download,
   EyeOff,
+  Loader2,
   Pause,
   Play,
   SkipForward,
@@ -11,9 +13,20 @@ import {
 import {
   CLOSED_EYE_SPRINTS,
   generateRandomDropAVizCue,
+  getSprintVoiceClipIds,
   playCommuteGuitarSequence,
   type VizCue,
 } from "../../utils/commuteDrills";
+import {
+  getVoiceCacheStatus,
+  prefetchVoiceClips,
+  preloadAllVoiceClips,
+  speakVoiceClips,
+  stopVoiceCoach,
+  unlockVoiceCoach,
+  type VoiceCacheStatus,
+  type VoiceClipId,
+} from "../../utils/voiceCoach";
 import { formatClock } from "../../hooks/useVisualTimer";
 
 interface ClosedEyeVizGuideProps {
@@ -45,6 +58,12 @@ export function ClosedEyeVizGuide({
   const [remainingSec, setRemainingSec] = useState<number>(120);
   const [currentCue, setCurrentCue] = useState<VizCue | null>(null);
   const [cuesCompleted, setCuesCompleted] = useState<number>(0);
+  const [voiceCache, setVoiceCache] = useState<VoiceCacheStatus | null>(null);
+  const [isCachingVoice, setIsCachingVoice] = useState(false);
+  const [cacheProgress, setCacheProgress] = useState<{
+    loaded: number;
+    total: number;
+  } | null>(null);
 
   const runningRef = useRef(false);
   const stepTimerRef = useRef<number | null>(null);
@@ -71,52 +90,56 @@ export function ClosedEyeVizGuide({
   const activeSprint =
     CLOSED_EYE_SPRINTS.find((s) => s.id === sprintId) ?? CLOSED_EYE_SPRINTS[0];
 
-  const speechSupported =
-    typeof window !== "undefined" && "speechSynthesis" in window;
+  useEffect(() => {
+    let alive = true;
+    void getVoiceCacheStatus().then((status) => {
+      if (alive) {
+        setVoiceCache(status);
+      }
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const handleCacheOfflineVoice = useCallback(async () => {
+    if (isCachingVoice) return;
+    setIsCachingVoice(true);
+    try {
+      await preloadAllVoiceClips((p) => setCacheProgress(p));
+      const status = await getVoiceCacheStatus();
+      setVoiceCache(status);
+    } finally {
+      setIsCachingVoice(false);
+      setCacheProgress(null);
+    }
+  }, [isCachingVoice]);
 
   const cancelSpeech = useCallback(() => {
-    if (speechSupported) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // ignore
-      }
-    }
-  }, [speechSupported]);
+    stopVoiceCoach();
+  }, []);
 
-  const speakText = useCallback(
-    (text: string, onEnd?: () => void) => {
-      if (!voiceRef.current || !speechSupported) {
+  const speakCue = useCallback(
+    (
+      clipIds: readonly VoiceClipId[],
+      fallbackText: string,
+      gapMs: number,
+      onEnd?: () => void,
+    ) => {
+      if (!voiceRef.current) {
         if (onEnd) {
           stepTimerRef.current = window.setTimeout(onEnd, 1400);
         }
         return;
       }
-      try {
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
-        utter.rate = 0.96;
-        utter.pitch = 0.95;
-        utter.volume = Math.max(0.15, Math.min(1, volumeRef.current));
-        let finished = false;
-        const done = () => {
-          if (finished) return;
-          finished = true;
-          onEnd?.();
-        };
-        utter.onend = done;
-        utter.onerror = done;
-        window.speechSynthesis.speak(utter);
-        // Failsafe timeout in case mobile Web Speech swallows onend
-        const fallbackMs = Math.max(2200, Math.min(9000, text.length * 85));
-        stepTimerRef.current = window.setTimeout(done, fallbackMs);
-      } catch {
-        if (onEnd) {
-          stepTimerRef.current = window.setTimeout(onEnd, 1400);
-        }
-      }
+      speakVoiceClips(clipIds, {
+        volume: Math.max(0.15, Math.min(1, volumeRef.current)),
+        gapMs,
+        fallbackText,
+        onEnd,
+      });
     },
-    [speechSupported],
+    [],
   );
 
   const clearTimers = useCallback(() => {
@@ -159,38 +182,45 @@ export function ClosedEyeVizGuide({
       setCurrentCue(cue);
       setStage("prompt");
 
-      speakText(cue.promptSpeech, () => {
-        if (!runningRef.current) return;
-        setStage("think");
-
-        stepTimerRef.current = window.setTimeout(() => {
+      speakCue(
+        cue.promptClipIds,
+        cue.promptSpeech,
+        cue.promptGapMs ?? 240,
+        () => {
           if (!runningRef.current) return;
-          setStage("answer");
-          setCuesCompleted((c) => c + 1);
+          setStage("think");
 
-          // Play guitar audio confirmation for the visualized fret(s)
-          playCommuteGuitarSequence(cue.confirmMidis, {
-            volume: volumeRef.current,
-            stepSec: 0.34,
-            highGain: highGainRef.current,
-          });
-
-          speakText(cue.answerSpeech, () => {
+          stepTimerRef.current = window.setTimeout(() => {
             if (!runningRef.current) return;
-            stepTimerRef.current = window.setTimeout(() => {
-              if (runningRef.current) {
-                runNextCue(sprint);
-              }
-            }, 1300);
-          });
-        }, thinkRef.current * 1000);
-      });
+            setStage("answer");
+            setCuesCompleted((c) => c + 1);
+
+            // Play guitar audio confirmation for the visualized fret(s)
+            playCommuteGuitarSequence(cue.confirmMidis, {
+              volume: volumeRef.current,
+              stepSec: 0.34,
+              highGain: highGainRef.current,
+            });
+
+            speakCue(cue.answerClipIds, cue.answerSpeech, 200, () => {
+              if (!runningRef.current) return;
+              stepTimerRef.current = window.setTimeout(() => {
+                if (runningRef.current) {
+                  runNextCue(sprint);
+                }
+              }, 1300);
+            });
+          }, thinkRef.current * 1000);
+        },
+      );
     },
-    [speakText],
+    [speakCue],
   );
 
   const startSprint = () => {
     stopSprint("idle");
+    unlockVoiceCoach();
+    prefetchVoiceClips(getSprintVoiceClipIds(activeSprint));
     runningRef.current = true;
     cueCursorRef.current = 0;
     setCuesCompleted(0);
@@ -315,23 +345,46 @@ export function ClosedEyeVizGuide({
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {voiceCache?.cacheSupported && !voiceCache.isFullyCached && (
+              <button
+                type="button"
+                disabled={isCachingVoice}
+                onClick={() => void handleCacheOfflineVoice()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 text-xs font-semibold text-zinc-300 hover:border-indigo-400/50 hover:text-indigo-200 disabled:opacity-60"
+                title="Download Kokoro voice clips for offline commute use"
+              >
+                {isCachingVoice ? (
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin text-indigo-300"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>
+                  {isCachingVoice && cacheProgress
+                    ? `${cacheProgress.loaded}/${cacheProgress.total}`
+                    : "Cache Offline"}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
-              disabled={!speechSupported}
               onClick={() => setVoiceEnabled((v) => !v)}
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold ${
-                voiceEnabled && speechSupported
+                voiceEnabled
                   ? "border-indigo-400/60 bg-indigo-500/15 text-indigo-200"
                   : "border-zinc-800 bg-zinc-950 text-zinc-400"
               }`}
             >
-              {voiceEnabled && speechSupported ? (
+              {voiceEnabled ? (
                 <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
               ) : (
                 <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              <span>Voice {voiceEnabled && speechSupported ? "ON" : "OFF"}</span>
+              <span>Voice {voiceEnabled ? "ON" : "OFF"}</span>
             </button>
 
             <button
