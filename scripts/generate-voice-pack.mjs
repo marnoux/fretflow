@@ -4,7 +4,7 @@
  * from `src/data/voiceCatalog.json` into `public/audio/voice/`.
  *
  * Usage:
- *   pnpm run voice:generate                     # incremental build (default voice: af_heart)
+ *   pnpm run voice:generate                     # incremental build (default voice: af_bella, fp32)
  *   pnpm run voice:generate -- --voice am_michael --force
  *   pnpm run voice:generate -- --only ear-deg-8,voice-preview --force
  *   pnpm run voice:generate -- --list-voices
@@ -39,7 +39,7 @@ const MODEL_ID = "onnx-community/Kokoro-82M-v1.0-ONNX";
 function parseArgs(argv) {
   const opts = {
     voice: null,
-    dtype: "q8",
+    dtype: "fp32",
     speed: 1.0,
     force: false,
     only: null,
@@ -158,7 +158,7 @@ function processVoicePcm(rawSamples, sampleRate) {
   }
 
   const leadPad = Math.round(sampleRate * 0.02);
-  const tailPad = Math.round(sampleRate * 0.055);
+  const tailPad = Math.round(sampleRate * 0.075);
   const start = Math.max(0, first - leadPad);
   const end = Math.min(n, last + 1 + tailPad);
   const out = new Float32Array(end - start);
@@ -198,7 +198,7 @@ function processVoicePcm(rawSamples, sampleRate) {
   for (let i = 0; i < fadeInSamples; i += 1) {
     out[i] *= i / fadeInSamples;
   }
-  const fadeOutSamples = Math.min(Math.round(sampleRate * 0.018), out.length);
+  const fadeOutSamples = Math.min(Math.round(sampleRate * 0.028), out.length);
   for (let i = 0; i < fadeOutSamples; i += 1) {
     out[out.length - 1 - i] *= i / fadeOutSamples;
   }
@@ -364,7 +364,7 @@ async function loadKokoroModule() {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const catalog = JSON.parse(readFileSync(CATALOG_PATH, "utf8"));
-  const voice = opts.voice || catalog.defaultVoice || "af_heart";
+  const voice = opts.voice || catalog.defaultVoice || "af_bella";
 
   mkdirSync(HF_CACHE_DIR, { recursive: true });
   process.env.HF_HOME = HF_CACHE_DIR;

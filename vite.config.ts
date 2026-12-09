@@ -61,7 +61,7 @@ export default defineConfig({
               /\.(?:m4a|mp3|wav)$/i.test(url.pathname),
             handler: "CacheFirst",
             options: {
-              cacheName: "fretflow-voice-pack-v1",
+              cacheName: "fretflow-voice-pack-v2",
               expiration: {
                 maxEntries: 200,
                 maxAgeSeconds: 60 * 60 * 24 * 365,

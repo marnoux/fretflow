@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "defaultVoice": "af_heart",
+  "version": 2,
+  "defaultVoice": "af_bella",
   "format": "m4a",
   "clips": {
     "voice-preview": {

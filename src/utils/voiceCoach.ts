@@ -10,7 +10,8 @@ export interface VoiceClipEntry {
   speed?: number;
 }
 
-export const VOICE_CACHE_NAME = "fretflow-voice-pack-v1";
+export const VOICE_PACK_VERSION = voiceCatalogJson.version;
+export const VOICE_CACHE_NAME = `fretflow-voice-pack-v${VOICE_PACK_VERSION}`;
 export const VOICE_PACK_DEFAULT_VOICE = voiceCatalogJson.defaultVoice;
 export const VOICE_PACK_FORMAT = voiceCatalogJson.format;
 
@@ -48,7 +49,7 @@ let activeFailsafeTimer: number | null = null;
 
 function resolveClipUrl(clipId: VoiceClipId): string {
   const base = (import.meta.env.BASE_URL || "/").replace(/\/?$/, "/");
-  return `${base}audio/voice/${clipId}.${VOICE_PACK_FORMAT}`;
+  return `${base}audio/voice/${clipId}.${VOICE_PACK_FORMAT}?v=${VOICE_PACK_VERSION}`;
 }
 
 function getVoiceAudioContext(): AudioContext | null {
@@ -121,11 +122,30 @@ export function stopVoiceCoach(): void {
   cancelWebSpeechFallback();
 }
 
+let staleCachesPruned = false;
+
 async function openVoiceCache(): Promise<Cache | null> {
   if (typeof window === "undefined" || !("caches" in window)) {
     return null;
   }
   try {
+    if (!staleCachesPruned) {
+      staleCachesPruned = true;
+      void window.caches
+        .keys()
+        .then((names) =>
+          Promise.all(
+            names
+              .filter(
+                (n) =>
+                  n.startsWith("fretflow-voice-pack-") &&
+                  n !== VOICE_CACHE_NAME,
+              )
+              .map((n) => window.caches.delete(n)),
+          ),
+        )
+        .catch(() => {});
+    }
     return await window.caches.open(VOICE_CACHE_NAME);
   } catch {
     return null;
