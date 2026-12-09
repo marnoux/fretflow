@@ -207,6 +207,7 @@ export interface FretboardDisplaySettings {
 }
 
 export interface ScalePlayerPersistedState {
+  schemaVersion: number;
   rootPc: PitchClass;
   scaleId: string;
   jamScaleId: string | null;

@@ -62,6 +62,7 @@ export interface LoadedWorkspace {
   earTrainerState: EarTrainerPersistedState;
   userStateRecordId: string | null;
   migratedFromLocal: boolean;
+  migratedScalePlayer: boolean;
 }
 
 export interface UserStatePatch {
@@ -639,9 +640,24 @@ export async function loadUserWorkspace(
         : "repertoire";
 
     const preferences = sanitizePreferences(userStateRecord?.preferences);
+    const rawScalePlayer = userStateRecord?.scale_player;
     const scalePlayerState =
-      sanitizeScalePlayerState(userStateRecord?.scale_player) ??
+      sanitizeScalePlayerState(rawScalePlayer) ??
       createDefaultScalePlayerState();
+    const rawVersionCandidate =
+      rawScalePlayer && typeof rawScalePlayer === "object"
+        ? (rawScalePlayer as { schemaVersion?: unknown }).schemaVersion
+        : undefined;
+    const rawScaleSchemaVersion =
+      typeof rawVersionCandidate === "number" &&
+      Number.isFinite(rawVersionCandidate)
+        ? Math.floor(rawVersionCandidate)
+        : 1;
+    const migratedScalePlayer = Boolean(
+      userStateRecord &&
+        rawScalePlayer &&
+        rawScaleSchemaVersion < scalePlayerState.schemaVersion,
+    );
     const earTrainerState =
       sanitizeEarTrainerState(userStateRecord?.ear_trainer) ??
       createDefaultEarTrainerState();
@@ -671,6 +687,7 @@ export async function loadUserWorkspace(
       earTrainerState,
       userStateRecordId,
       migratedFromLocal: false,
+      migratedScalePlayer,
     };
   }
 
@@ -710,6 +727,7 @@ export async function loadUserWorkspace(
       earTrainerState,
       userStateRecordId: seeded.userStateRecordId,
       migratedFromLocal: true,
+      migratedScalePlayer: false,
     };
   }
 
@@ -728,6 +746,7 @@ export async function loadUserWorkspace(
     earTrainerState: freshSeed.earTrainerState,
     userStateRecordId: seeded.userStateRecordId,
     migratedFromLocal: false,
+    migratedScalePlayer: false,
   };
 }
 
