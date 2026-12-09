@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
+  Cloud,
+  CloudAlert,
+  CloudOff,
   Download,
   Keyboard,
+  Loader2,
+  LogOut,
+  RefreshCw,
   Share,
   Smartphone,
   Upload,
@@ -9,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { UserPreferences } from "../../types/practice";
+import type { SyncStatus } from "../../context/PracticeContext";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -16,11 +23,16 @@ interface SettingsModalProps {
   canPromptInstall: boolean;
   showIosTip: boolean;
   isStandalone: boolean;
+  userEmail: string;
+  userName: string;
+  syncStatus: SyncStatus;
   onClose: () => void;
   onUpdatePreferences: (partial: Partial<UserPreferences>) => void;
   onExportJson: () => string;
   onImportJson: (jsonText: string) => { ok: boolean; message: string };
   onPromptInstall: () => void;
+  onRefreshSync: () => void;
+  onLogout: () => void;
 }
 
 const HYPERFOCUS_OPTIONS = [
@@ -40,11 +52,16 @@ export function SettingsModal({
   canPromptInstall,
   showIosTip,
   isStandalone,
+  userEmail,
+  userName,
+  syncStatus,
   onClose,
   onUpdatePreferences,
   onExportJson,
   onImportJson,
   onPromptInstall,
+  onRefreshSync,
+  onLogout,
 }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importStatus, setImportStatus] = useState<{
@@ -138,6 +155,76 @@ export function SettingsModal({
         </div>
 
         <div className="mt-5 space-y-5">
+          {/* Account & PocketBase Sync */}
+          <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-100">
+                  {syncStatus === "syncing" || syncStatus === "loading" ? (
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin text-amber-400"
+                      aria-hidden="true"
+                    />
+                  ) : syncStatus === "error" ? (
+                    <CloudAlert
+                      className="h-3.5 w-3.5 text-amber-400"
+                      aria-hidden="true"
+                    />
+                  ) : syncStatus === "offline" ? (
+                    <CloudOff
+                      className="h-3.5 w-3.5 text-zinc-400"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Cloud
+                      className="h-3.5 w-3.5 text-teal-400"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>Account &amp; Cloud Sync</span>
+                </div>
+                <p className="mt-1 truncate text-xs font-medium text-zinc-200">
+                  {userName || userEmail}
+                </p>
+                {userName && userEmail && (
+                  <p className="truncate text-[11px] text-zinc-400">
+                    {userEmail}
+                  </p>
+                )}
+                <p className="mt-1 text-[11px] text-zinc-500">
+                  {syncStatus === "syncing" || syncStatus === "loading"
+                    ? "Syncing with PocketBase…"
+                    : syncStatus === "error"
+                      ? "Sync issue — try refreshing below."
+                      : syncStatus === "offline"
+                        ? "Offline — changes cached locally."
+                        : "Synced to PocketBase across devices."}
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  id="btn-settings-sync-now"
+                  type="button"
+                  onClick={onRefreshSync}
+                  disabled={syncStatus === "syncing" || syncStatus === "loading"}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800 disabled:opacity-50 touch-manipulation"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Sync
+                </button>
+                <button
+                  id="btn-settings-sign-out"
+                  type="button"
+                  onClick={onLogout}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-xs font-medium text-zinc-300 transition-colors hover:border-amber-500/40 hover:text-amber-200 touch-manipulation"
+                >
+                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  Sign out
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Hyperfocus guardrail interval */}
           <div>
             <p className="text-xs font-medium text-zinc-200">
@@ -266,9 +353,9 @@ export function SettingsModal({
               Backup &amp; Migrate Data (JSON)
             </p>
             <p className="mt-1 text-xs leading-relaxed text-zinc-400">
-              Everything stays local on your device with no login. Export a JSON
-              backup anytime — especially handy on iOS when moving from Safari
-              to an installed Home Screen app.
+              Your projects, practice logs, riffs, scale player, and ear
+              training progress sync automatically to PocketBase. You can also
+              export or restore a JSON snapshot anytime.
             </p>
 
             <div className="mt-3 flex flex-wrap items-center gap-2">

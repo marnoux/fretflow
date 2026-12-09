@@ -7,12 +7,13 @@ import {
   useReducer,
   useRef,
   useState,
+  type Dispatch,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import {
   DEFAULT_PREFERENCES,
   MAX_PINNED_PROJECTS,
-  STORAGE_KEY,
   formatLogSummary,
   type ActiveProject,
   type PracticeAppState,
@@ -22,19 +23,47 @@ import {
   type TempoMode,
   type UserPreferences,
 } from "../types/practice";
+import type { ScalePlayerPersistedState } from "../types/scalePlayer";
+import type { EarTrainerPersistedState } from "../types/earTrainer";
+import {
+  createDefaultScalePlayerState,
+  sanitizeScalePlayerState,
+} from "../utils/scalePlayerDefaults";
+import {
+  createDefaultEarTrainerState,
+  sanitizeEarTrainerState,
+} from "../utils/earTrainerDefaults";
 import {
   readSafeLocalStorage,
   writeSafeLocalStorage,
 } from "../hooks/useLocalStorage";
+import {
+  clearFileTokenCache,
+  createPracticeLogRecord,
+  createProjectRecord,
+  createRiffClipRecord,
+  createSeedWorkspace,
+  deletePracticeLogRecord,
+  deleteProjectRecord,
+  deleteRiffClipRecord,
+  loadUserWorkspace,
+  remapStateToPbIds,
+  syncImportedPracticeState,
+  updateProjectRecord,
+  updateRiffClipRecord,
+  upsertUserStateRecord,
+  type UserStatePatch,
+} from "../data/fretflow";
+import { isNetworkError, newRecordId } from "../data/pb";
+import { useAuth } from "./AuthContext";
 
-export function createId(prefix: string): string {
-  if (
-    typeof crypto !== "undefined" &&
-    typeof crypto.randomUUID === "function"
-  ) {
-    return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
-  }
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+export type SyncStatus = "loading" | "synced" | "syncing" | "offline" | "error";
+
+/**
+ * Generates a valid PocketBase 15-char lowercase alphanumeric ID.
+ */
+export function createId(_prefix?: string): string {
+  return newRecordId();
 }
 
 /**
@@ -42,44 +71,7 @@ export function createId(prefix: string): string {
  * so the zero-friction resume card is immediately clear on first load.
  */
 export function createInitialSeedState(): PracticeAppState {
-  const nowIso = new Date().toISOString();
-  const sampleProjectId = "proj_sample_1";
-  const sampleSection = "Verse riff bars 1–8";
-  const sampleBpm = 105;
-  const sampleNote = "Keep picking hand relaxed on bar 6 syncopation";
-
-  const sampleLog: PracticeLogEntry = {
-    id: "log_sample_1",
-    projectId: sampleProjectId,
-    bucket: "repertoire",
-    section: sampleSection,
-    cleanBpm: sampleBpm,
-    durationSeconds: 300,
-    note: sampleNote,
-    createdAt: nowIso,
-  };
-
-  const sampleProject: ActiveProject = {
-    id: sampleProjectId,
-    title: "Autumn Riff Idea (Sample)",
-    subtitle: "Drop D · Verse & Chorus",
-    targetBpm: 120,
-    isPinned: true,
-    isPolishFocus: false,
-    lastLogSummary: formatLogSummary(sampleSection, sampleBpm),
-    createdAt: nowIso,
-    updatedAt: nowIso,
-  };
-
-  return {
-    schemaVersion: 1,
-    activeProjectId: sampleProjectId,
-    activeBucket: "repertoire",
-    projects: [sampleProject],
-    logs: [sampleLog],
-    riffClips: [],
-    preferences: { ...DEFAULT_PREFERENCES },
-  };
+  return createSeedWorkspace().practiceState;
 }
 
 const VALID_BUCKETS: ReadonlySet<string> = new Set<PracticeBucket>([
@@ -275,6 +267,10 @@ export function sanitizePracticeState(raw: unknown): PracticeAppState | null {
             typeof item.createdAt === "string"
               ? item.createdAt
               : new Date().toISOString(),
+          remoteAudioFile:
+            typeof item.remoteAudioFile === "string" && item.remoteAudioFile
+              ? item.remoteAudioFile
+              : undefined,
         }))
     : [];
 
@@ -305,6 +301,8 @@ export type PracticeAction =
   | {
       type: "ADD_PROJECT";
       payload: {
+        id?: string;
+        createdAt?: string;
         title: string;
         subtitle?: string;
         targetBpm?: number;
@@ -327,6 +325,8 @@ export type PracticeAction =
   | {
       type: "ADD_LOG";
       payload: {
+        id?: string;
+        createdAt?: string;
         projectId: string | null;
         bucket: PracticeBucket;
         section: string;
@@ -337,6 +337,7 @@ export type PracticeAction =
     }
   | { type: "DELETE_LOG"; logId: string }
   | { type: "ADD_RIFF_CLIP"; payload: RiffClipMetadata }
+  | { type: "SET_RIFF_REMOTE_AUDIO"; id: string; remoteAudioFile: string }
   | { type: "RENAME_RIFF_CLIP"; id: string; label: string }
   | { type: "ASSIGN_RIFF_PROJECT"; id: string; projectId: string | null }
   | { type: "DELETE_RIFF_CLIP"; id: string }
@@ -383,7 +384,7 @@ export function practiceReducer(
       if (!title) {
         return state;
       }
-      const now = new Date().toISOString();
+      const now = action.payload.createdAt ?? new Date().toISOString();
       const pinnedCount = state.projects.filter((p) => p.isPinned).length;
       const shouldPin =
         action.payload.isPinned !== undefined
@@ -391,7 +392,7 @@ export function practiceReducer(
           : pinnedCount < MAX_PINNED_PROJECTS;
 
       const newProject: ActiveProject = {
-        id: createId("proj"),
+        id: action.payload.id ?? createId("proj"),
         title,
         subtitle: action.payload.subtitle?.trim() || undefined,
         targetBpm: action.payload.targetBpm,
@@ -457,7 +458,6 @@ export function practiceReducer(
       }
       const pinnedCount = state.projects.filter((p) => p.isPinned).length;
       if (pinnedCount >= MAX_PINNED_PROJECTS) {
-        // Respect the 3-slot cap strictly to prevent choice overload
         return state;
       }
       return {
@@ -495,9 +495,9 @@ export function practiceReducer(
     }
 
     case "ADD_LOG": {
-      const now = new Date().toISOString();
+      const now = action.payload.createdAt ?? new Date().toISOString();
       const entry: PracticeLogEntry = {
-        id: createId("log"),
+        id: action.payload.id ?? createId("log"),
         projectId: action.payload.projectId,
         bucket: action.payload.bucket,
         section: action.payload.section.trim() || "Practice sprint",
@@ -567,6 +567,16 @@ export function practiceReducer(
         riffClips: [action.payload, ...state.riffClips],
       };
 
+    case "SET_RIFF_REMOTE_AUDIO":
+      return {
+        ...state,
+        riffClips: state.riffClips.map((clip) =>
+          clip.id === action.id
+            ? { ...clip, remoteAudioFile: action.remoteAudioFile }
+            : clip,
+        ),
+      };
+
     case "RENAME_RIFF_CLIP": {
       const trimmed = action.label.trim();
       if (!trimmed) {
@@ -613,15 +623,37 @@ export function practiceReducer(
   }
 }
 
+function userCacheKey(userId: string, scope: "practice" | "scale" | "ear") {
+  return `fretflow_pb_cache_${userId}_${scope}_v1`;
+}
+
+function hasCachedKey(key: string): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
+}
+
 interface PracticeContextValue {
   state: PracticeAppState;
   dispatch: React.Dispatch<PracticeAction>;
+  addRiffClipWithBlob: (clip: RiffClipMetadata, audioBlob?: Blob | null) => void;
+  scalePlayerState: ScalePlayerPersistedState;
+  setScalePlayerState: Dispatch<SetStateAction<ScalePlayerPersistedState>>;
+  earTrainerState: EarTrainerPersistedState;
+  setEarTrainerState: Dispatch<SetStateAction<EarTrainerPersistedState>>;
   activeProject: ActiveProject | null;
   pinnedProjects: ActiveProject[];
   parkedProjects: ActiveProject[];
   lastRelevantLog: PracticeLogEntry | null;
   lastResumeLine: string | null;
   storageWarning: string | null;
+  isHydrating: boolean;
+  syncStatus: SyncStatus;
+  syncMessage: string | null;
+  refreshFromServer: () => Promise<void>;
   exportStateJson: () => string;
   importStateJson: (jsonText: string) => { ok: boolean; message: string };
 }
@@ -629,41 +661,599 @@ interface PracticeContextValue {
 const PracticeContext = createContext<PracticeContextValue | null>(null);
 
 export function PracticeProvider({ children }: { children: ReactNode }) {
-  const initialRef = useRef<{
-    state: PracticeAppState;
-    error: string | null;
+  const { user } = useAuth();
+  if (!user) {
+    throw new Error("PracticeProvider must be rendered for an authenticated user.");
+  }
+  const userId = user.id;
+
+  const practiceCacheKey = userCacheKey(userId, "practice");
+  const scaleCacheKey = userCacheKey(userId, "scale");
+  const earCacheKey = userCacheKey(userId, "ear");
+
+  const initialCacheRef = useRef<{
+    hasCache: boolean;
+    practice: PracticeAppState;
+    scale: ScalePlayerPersistedState;
+    ear: EarTrainerPersistedState;
   } | null>(null);
-  if (initialRef.current === null) {
-    const result = readSafeLocalStorage<PracticeAppState>(
-      STORAGE_KEY,
-      createInitialSeedState,
-      sanitizePracticeState,
-    );
-    initialRef.current = { state: result.value, error: result.error };
+
+  if (initialCacheRef.current === null) {
+    const hasCache = hasCachedKey(practiceCacheKey);
+    const practice = hasCache
+      ? readSafeLocalStorage<PracticeAppState>(
+          practiceCacheKey,
+          createInitialSeedState,
+          sanitizePracticeState,
+        ).value
+      : {
+          schemaVersion: 1 as const,
+          activeProjectId: null,
+          activeBucket: "repertoire" as const,
+          projects: [],
+          logs: [],
+          riffClips: [],
+          preferences: { ...DEFAULT_PREFERENCES },
+        };
+
+    const scale = hasCachedKey(scaleCacheKey)
+      ? readSafeLocalStorage<ScalePlayerPersistedState>(
+          scaleCacheKey,
+          createDefaultScalePlayerState,
+          sanitizeScalePlayerState,
+        ).value
+      : createDefaultScalePlayerState();
+
+    const ear = hasCachedKey(earCacheKey)
+      ? readSafeLocalStorage<EarTrainerPersistedState>(
+          earCacheKey,
+          createDefaultEarTrainerState,
+          sanitizeEarTrainerState,
+        ).value
+      : createDefaultEarTrainerState();
+
+    initialCacheRef.current = { hasCache, practice, scale, ear };
   }
 
-  const [state, dispatch] = useReducer(
+  const [state, rawDispatch] = useReducer(
     practiceReducer,
-    initialRef.current.state,
+    initialCacheRef.current.practice,
   );
-  const [storageWarning, setStorageWarning] = useState<string | null>(
-    initialRef.current.error,
+  const [scalePlayerState, rawSetScalePlayerState] =
+    useState<ScalePlayerPersistedState>(initialCacheRef.current.scale);
+  const [earTrainerState, rawSetEarTrainerState] =
+    useState<EarTrainerPersistedState>(initialCacheRef.current.ear);
+
+  const [isHydrating, setIsHydrating] = useState<boolean>(
+    !initialCacheRef.current.hasCache,
   );
-  const hasMountedRef = useRef(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>("loading");
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+
+  // Refs for synchronous access during mutations and coalesced PocketBase writes.
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const userStateRecordIdRef = useRef<string | null>(null);
+  const inFlightWritesRef = useRef(0);
+  const pendingUserStatePatchRef = useRef<UserStatePatch>({});
+  const flushTimerRef = useRef<number | null>(null);
+  const flushingUserStateRef = useRef(false);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    if (!hasMountedRef.current) {
-      hasMountedRef.current = true;
-      // Persist initial seed on first visit so returning users keep state cleanly
-      const err = writeSafeLocalStorage(STORAGE_KEY, state);
-      if (err) {
-        setStorageWarning(err);
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearFileTokenCache();
+      if (flushTimerRef.current !== null) {
+        window.clearTimeout(flushTimerRef.current);
       }
+    };
+  }, []);
+
+  // Mirror hydrated state into user-scoped offline cache.
+  const hasHydratedOnceRef = useRef(initialCacheRef.current.hasCache);
+
+  useEffect(() => {
+    if (!hasHydratedOnceRef.current) return;
+    writeSafeLocalStorage(practiceCacheKey, state);
+  }, [practiceCacheKey, state]);
+
+  useEffect(() => {
+    if (!hasHydratedOnceRef.current) return;
+    writeSafeLocalStorage(scaleCacheKey, scalePlayerState);
+  }, [scaleCacheKey, scalePlayerState]);
+
+  useEffect(() => {
+    if (!hasHydratedOnceRef.current) return;
+    writeSafeLocalStorage(earCacheKey, earTrainerState);
+  }, [earCacheKey, earTrainerState]);
+
+  const trackWrite = useCallback(
+    async <T,>(operation: () => Promise<T>): Promise<T | null> => {
+      inFlightWritesRef.current += 1;
+      if (mountedRef.current) {
+        setSyncStatus("syncing");
+      }
+      try {
+        const result = await operation();
+        inFlightWritesRef.current = Math.max(0, inFlightWritesRef.current - 1);
+        if (mountedRef.current && inFlightWritesRef.current === 0) {
+          setSyncStatus("synced");
+          setStorageWarning(null);
+        }
+        return result;
+      } catch (err) {
+        inFlightWritesRef.current = Math.max(0, inFlightWritesRef.current - 1);
+        if (mountedRef.current) {
+          if (isNetworkError(err)) {
+            setSyncStatus("offline");
+            setStorageWarning(
+              "Offline — changes are cached locally on this device until connection returns.",
+            );
+          } else {
+            setSyncStatus("error");
+            const msg =
+              err instanceof Error ? err.message : "Could not sync to PocketBase.";
+            setStorageWarning(`Sync failed: ${msg}`);
+          }
+        }
+        return null;
+      }
+    },
+    [],
+  );
+
+  const flushUserStatePatch = useCallback(async () => {
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    if (flushingUserStateRef.current) {
       return;
     }
-    const err = writeSafeLocalStorage(STORAGE_KEY, state);
-    setStorageWarning(err);
-  }, [state]);
+
+    const keys = Object.keys(pendingUserStatePatchRef.current);
+    if (keys.length === 0) {
+      return;
+    }
+
+    const snapshot: UserStatePatch = { ...pendingUserStatePatchRef.current };
+    pendingUserStatePatchRef.current = {};
+    flushingUserStateRef.current = true;
+
+    await trackWrite(async () => {
+      const nextId = await upsertUserStateRecord(
+        userId,
+        userStateRecordIdRef.current,
+        snapshot,
+      );
+      userStateRecordIdRef.current = nextId;
+    });
+
+    flushingUserStateRef.current = false;
+
+    // If new changes arrived while the request was in flight, flush them too.
+    if (Object.keys(pendingUserStatePatchRef.current).length > 0 && mountedRef.current) {
+      flushTimerRef.current = window.setTimeout(() => {
+        void flushUserStatePatch();
+      }, 250);
+    }
+  }, [trackWrite, userId]);
+
+  const queueUserStatePatch = useCallback(
+    (patch: UserStatePatch, delayMs = 500) => {
+      pendingUserStatePatchRef.current = {
+        ...pendingUserStatePatchRef.current,
+        ...patch,
+      };
+      if (flushTimerRef.current !== null) {
+        window.clearTimeout(flushTimerRef.current);
+      }
+      flushTimerRef.current = window.setTimeout(() => {
+        void flushUserStatePatch();
+      }, delayMs);
+    },
+    [flushUserStatePatch],
+  );
+
+  // Flush pending debounced state updates when tab is hidden / backgrounded.
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        void flushUserStatePatch();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [flushUserStatePatch]);
+
+  const refreshFromServer = useCallback(async () => {
+    setSyncStatus((prev) => (prev === "loading" ? "loading" : "syncing"));
+    setSyncMessage(null);
+    try {
+      const loaded = await loadUserWorkspace(userId, sanitizePracticeState);
+      if (!mountedRef.current) return;
+
+      userStateRecordIdRef.current = loaded.userStateRecordId;
+      hasHydratedOnceRef.current = true;
+
+      rawDispatch({ type: "IMPORT_STATE", payload: loaded.practiceState });
+      rawSetScalePlayerState(loaded.scalePlayerState);
+      rawSetEarTrainerState(loaded.earTrainerState);
+
+      writeSafeLocalStorage(practiceCacheKey, loaded.practiceState);
+      writeSafeLocalStorage(scaleCacheKey, loaded.scalePlayerState);
+      writeSafeLocalStorage(earCacheKey, loaded.earTrainerState);
+
+      setIsHydrating(false);
+      setSyncStatus("synced");
+      setStorageWarning(null);
+      if (loaded.migratedFromLocal) {
+        setSyncMessage("Migrated your existing local data to PocketBase.");
+      }
+    } catch (err) {
+      if (!mountedRef.current) return;
+      hasHydratedOnceRef.current = true;
+      setIsHydrating(false);
+
+      if (isNetworkError(err)) {
+        setSyncStatus("offline");
+        setStorageWarning(
+          "Offline — showing locally cached data. Reconnect to sync with PocketBase.",
+        );
+      } else {
+        setSyncStatus("error");
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Could not load your FretFlow data from PocketBase.";
+        setStorageWarning(`Sync error: ${msg}`);
+      }
+    }
+  }, [earCacheKey, practiceCacheKey, scaleCacheKey, userId]);
+
+  useEffect(() => {
+    void refreshFromServer();
+  }, [refreshFromServer]);
+
+  // Wrap dispatch so every mutation applies optimistically AND syncs to PocketBase.
+  const dispatch = useCallback<Dispatch<PracticeAction>>(
+    (action) => {
+      const current = stateRef.current;
+
+      switch (action.type) {
+        case "SET_ACTIVE_PROJECT": {
+          if (
+            action.projectId !== null &&
+            !current.projects.some((p) => p.id === action.projectId)
+          ) {
+            return;
+          }
+          rawDispatch(action);
+          queueUserStatePatch(
+            { active_project: action.projectId ?? "" },
+            150,
+          );
+          return;
+        }
+
+        case "SET_ACTIVE_BUCKET": {
+          rawDispatch(action);
+          queueUserStatePatch({ active_bucket: action.bucket }, 150);
+          return;
+        }
+
+        case "ADD_PROJECT": {
+          const title = action.payload.title.trim();
+          if (!title) return;
+          const id = action.payload.id ?? newRecordId();
+          const now = action.payload.createdAt ?? new Date().toISOString();
+          const pinnedCount = current.projects.filter((p) => p.isPinned).length;
+          const shouldPin =
+            action.payload.isPinned !== undefined
+              ? action.payload.isPinned && pinnedCount < MAX_PINNED_PROJECTS
+              : pinnedCount < MAX_PINNED_PROJECTS;
+
+          const newProject: ActiveProject = {
+            id,
+            title,
+            subtitle: action.payload.subtitle?.trim() || undefined,
+            targetBpm: action.payload.targetBpm,
+            isPinned: shouldPin,
+            isPolishFocus: Boolean(action.payload.isPolishFocus),
+            createdAt: now,
+            updatedAt: now,
+          };
+
+          rawDispatch({
+            type: "ADD_PROJECT",
+            payload: {
+              ...action.payload,
+              id,
+              createdAt: now,
+              isPinned: shouldPin,
+            },
+          });
+
+          void trackWrite(async () => {
+            await createProjectRecord(userId, newProject);
+            const nextId = await upsertUserStateRecord(
+              userId,
+              userStateRecordIdRef.current,
+              { active_project: newProject.id },
+            );
+            userStateRecordIdRef.current = nextId;
+          });
+          return;
+        }
+
+        case "UPDATE_PROJECT": {
+          const existing = current.projects.find(
+            (p) => p.id === action.payload.id,
+          );
+          if (!existing) return;
+          rawDispatch(action);
+
+          const patch: Partial<{
+            title: string;
+            subtitle: string;
+            target_bpm: number;
+            is_polish_focus: boolean;
+          }> = {};
+          if (
+            action.payload.title !== undefined &&
+            action.payload.title.trim()
+          ) {
+            patch.title = action.payload.title.trim();
+          }
+          if (action.payload.subtitle !== undefined) {
+            patch.subtitle = action.payload.subtitle.trim();
+          }
+          if (action.payload.targetBpm !== undefined) {
+            patch.target_bpm = action.payload.targetBpm;
+          }
+          if (action.payload.isPolishFocus !== undefined) {
+            patch.is_polish_focus = action.payload.isPolishFocus;
+          }
+          if (Object.keys(patch).length > 0) {
+            void trackWrite(() => updateProjectRecord(action.payload.id, patch));
+          }
+          return;
+        }
+
+        case "TOGGLE_PIN_PROJECT": {
+          const target = current.projects.find((p) => p.id === action.projectId);
+          if (!target) return;
+          if (!target.isPinned) {
+            const pinnedCount = current.projects.filter(
+              (p) => p.isPinned,
+            ).length;
+            if (pinnedCount >= MAX_PINNED_PROJECTS) {
+              return;
+            }
+          }
+          const nextPinned = !target.isPinned;
+          rawDispatch(action);
+          void trackWrite(() =>
+            updateProjectRecord(target.id, { is_pinned: nextPinned }),
+          );
+          return;
+        }
+
+        case "DELETE_PROJECT": {
+          const remaining = current.projects.filter(
+            (p) => p.id !== action.projectId,
+          );
+          const nextActive =
+            current.activeProjectId === action.projectId
+              ? (remaining.find((p) => p.isPinned)?.id ?? null)
+              : current.activeProjectId;
+
+          rawDispatch(action);
+
+          void trackWrite(async () => {
+            await deleteProjectRecord(action.projectId);
+            if (current.activeProjectId === action.projectId) {
+              const nextId = await upsertUserStateRecord(
+                userId,
+                userStateRecordIdRef.current,
+                { active_project: nextActive ?? "" },
+              );
+              userStateRecordIdRef.current = nextId;
+            }
+          });
+          return;
+        }
+
+        case "ADD_LOG": {
+          const id = action.payload.id ?? newRecordId();
+          const now = action.payload.createdAt ?? new Date().toISOString();
+          const entry: PracticeLogEntry = {
+            id,
+            projectId: action.payload.projectId,
+            bucket: action.payload.bucket,
+            section: action.payload.section.trim() || "Practice sprint",
+            cleanBpm: action.payload.cleanBpm,
+            durationSeconds: Math.max(
+              0,
+              Math.round(action.payload.durationSeconds),
+            ),
+            note: action.payload.note?.trim() || undefined,
+            createdAt: now,
+          };
+
+          rawDispatch({
+            type: "ADD_LOG",
+            payload: { ...action.payload, id, createdAt: now },
+          });
+
+          const summary = formatLogSummary(entry.section, entry.cleanBpm);
+          void trackWrite(async () => {
+            await createPracticeLogRecord(userId, entry);
+            if (entry.projectId) {
+              await updateProjectRecord(entry.projectId, {
+                last_log_summary: summary,
+              });
+            }
+          });
+          return;
+        }
+
+        case "DELETE_LOG": {
+          const removed = current.logs.find((l) => l.id === action.logId);
+          if (!removed) return;
+          const nextLogs = current.logs.filter((l) => l.id !== action.logId);
+          const nextSummary = removed.projectId
+            ? recomputeProjectLastSummary(removed.projectId, nextLogs)
+            : undefined;
+
+          rawDispatch(action);
+
+          void trackWrite(async () => {
+            await deletePracticeLogRecord(action.logId);
+            if (removed.projectId) {
+              await updateProjectRecord(removed.projectId, {
+                last_log_summary: nextSummary ?? "",
+              });
+            }
+          });
+          return;
+        }
+
+        case "ADD_RIFF_CLIP": {
+          rawDispatch(action);
+          void trackWrite(async () => {
+            const created = await createRiffClipRecord(
+              userId,
+              action.payload,
+              null,
+            );
+            if (created.audio && mountedRef.current) {
+              rawDispatch({
+                type: "SET_RIFF_REMOTE_AUDIO",
+                id: action.payload.id,
+                remoteAudioFile: created.audio,
+              });
+            }
+          });
+          return;
+        }
+
+        case "SET_RIFF_REMOTE_AUDIO": {
+          rawDispatch(action);
+          return;
+        }
+
+        case "RENAME_RIFF_CLIP": {
+          const trimmed = action.label.trim();
+          if (!trimmed) return;
+          rawDispatch(action);
+          void trackWrite(() =>
+            updateRiffClipRecord(action.id, { label: trimmed }),
+          );
+          return;
+        }
+
+        case "ASSIGN_RIFF_PROJECT": {
+          rawDispatch(action);
+          void trackWrite(() =>
+            updateRiffClipRecord(action.id, {
+              project: action.projectId ?? "",
+            }),
+          );
+          return;
+        }
+
+        case "DELETE_RIFF_CLIP": {
+          rawDispatch(action);
+          void trackWrite(() => deleteRiffClipRecord(action.id));
+          return;
+        }
+
+        case "UPDATE_PREFERENCES": {
+          const nextPreferences: UserPreferences = {
+            ...current.preferences,
+            ...action.payload,
+          };
+          rawDispatch(action);
+          queueUserStatePatch({ preferences: nextPreferences }, 400);
+          return;
+        }
+
+        case "IMPORT_STATE": {
+          const { state: remapped } = remapStateToPbIds(action.payload);
+          rawDispatch({ type: "IMPORT_STATE", payload: remapped });
+          void trackWrite(async () => {
+            const synced = await syncImportedPracticeState(
+              userId,
+              userStateRecordIdRef.current,
+              remapped,
+            );
+            userStateRecordIdRef.current = synced.userStateRecordId;
+            if (mountedRef.current) {
+              rawDispatch({
+                type: "IMPORT_STATE",
+                payload: synced.practiceState,
+              });
+            }
+          });
+          return;
+        }
+      }
+    },
+    [queueUserStatePatch, trackWrite, userId],
+  );
+
+  const addRiffClipWithBlob = useCallback(
+    (clip: RiffClipMetadata, audioBlob?: Blob | null) => {
+      rawDispatch({ type: "ADD_RIFF_CLIP", payload: clip });
+      void trackWrite(async () => {
+        const created = await createRiffClipRecord(userId, clip, audioBlob);
+        if (created.audio && mountedRef.current) {
+          rawDispatch({
+            type: "SET_RIFF_REMOTE_AUDIO",
+            id: clip.id,
+            remoteAudioFile: created.audio,
+          });
+        }
+      });
+    },
+    [trackWrite, userId],
+  );
+
+  const scaleDirtyRef = useRef(false);
+  const earDirtyRef = useRef(false);
+
+  const setScalePlayerState = useCallback<
+    Dispatch<SetStateAction<ScalePlayerPersistedState>>
+  >((updater) => {
+    scaleDirtyRef.current = true;
+    rawSetScalePlayerState(updater);
+  }, []);
+
+  const setEarTrainerState = useCallback<
+    Dispatch<SetStateAction<EarTrainerPersistedState>>
+  >((updater) => {
+    earDirtyRef.current = true;
+    rawSetEarTrainerState(updater);
+  }, []);
+
+  useEffect(() => {
+    if (!scaleDirtyRef.current) return;
+    scaleDirtyRef.current = false;
+    queueUserStatePatch({ scale_player: scalePlayerState }, 600);
+  }, [queueUserStatePatch, scalePlayerState]);
+
+  useEffect(() => {
+    if (!earDirtyRef.current) return;
+    earDirtyRef.current = false;
+    queueUserStatePatch({ ear_trainer: earTrainerState }, 600);
+  }, [earTrainerState, queueUserStatePatch]);
 
   const activeProject = useMemo(
     () => state.projects.find((p) => p.id === state.activeProjectId) ?? null,
@@ -726,7 +1316,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         dispatch({ type: "IMPORT_STATE", payload: sanitized });
         return {
           ok: true,
-          message: `Restored ${sanitized.projects.length} project(s) and ${sanitized.logs.length} practice log(s).`,
+          message: `Restored ${sanitized.projects.length} project(s) and ${sanitized.logs.length} practice log(s) and syncing to PocketBase.`,
         };
       } catch {
         return {
@@ -735,30 +1325,49 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [],
+    [dispatch],
   );
 
   const value = useMemo<PracticeContextValue>(
     () => ({
       state,
       dispatch,
+      addRiffClipWithBlob,
+      scalePlayerState,
+      setScalePlayerState,
+      earTrainerState,
+      setEarTrainerState,
       activeProject,
       pinnedProjects,
       parkedProjects,
       lastRelevantLog,
       lastResumeLine,
       storageWarning,
+      isHydrating,
+      syncStatus,
+      syncMessage,
+      refreshFromServer,
       exportStateJson,
       importStateJson,
     }),
     [
       state,
+      dispatch,
+      addRiffClipWithBlob,
+      scalePlayerState,
+      setScalePlayerState,
+      earTrainerState,
+      setEarTrainerState,
       activeProject,
       pinnedProjects,
       parkedProjects,
       lastRelevantLog,
       lastResumeLine,
       storageWarning,
+      isHydrating,
+      syncStatus,
+      syncMessage,
+      refreshFromServer,
       exportStateJson,
       importStateJson,
     ],

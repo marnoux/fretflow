@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookMarked } from "lucide-react";
-import { usePractice } from "./context/PracticeContext";
+import { BookMarked, Loader2 } from "lucide-react";
+import { useAuth } from "./context/AuthContext";
+import { PracticeProvider, usePractice } from "./context/PracticeContext";
 import { useMetronome } from "./hooks/useMetronome";
 import { useVisualTimer } from "./hooks/useVisualTimer";
 import { useRiffRecorder } from "./hooks/useRiffRecorder";
 import { useWakeLock } from "./hooks/useWakeLock";
 import { usePwaInstall } from "./hooks/usePwaInstall";
 import type { MobileTab, PracticeBucket, TempoMode } from "./types/practice";
+import { LoginScreen } from "./components/auth/LoginScreen";
 import { AppShell } from "./components/layout/AppShell";
 import { SettingsModal } from "./components/layout/SettingsModal";
 import { TwoMinuteHero } from "./components/quickstart/TwoMinuteHero";
@@ -36,15 +38,21 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return target.isContentEditable;
 }
 
-export default function App() {
+function AuthenticatedApp() {
+  const { user, logout } = useAuth();
   const {
     state,
     dispatch,
+    addRiffClipWithBlob,
     activeProject,
     pinnedProjects,
     parkedProjects,
     lastResumeLine,
     storageWarning,
+    isHydrating,
+    syncStatus,
+    syncMessage,
+    refreshFromServer,
     exportStateJson,
     importStateJson,
   } = usePractice();
@@ -116,10 +124,11 @@ export default function App() {
   }, [timer.isPolishSprint]);
 
   const recorder = useRiffRecorder({
+    userId: user?.id ?? "",
     clips: state.riffClips,
     activeProjectId: state.activeProjectId,
     activeProjectTitle: activeProject?.title ?? null,
-    onAddClip: (clip) => dispatch({ type: "ADD_RIFF_CLIP", payload: clip }),
+    onAddClip: addRiffClipWithBlob,
     onDeleteClip: (id) => dispatch({ type: "DELETE_RIFF_CLIP", id }),
   });
 
@@ -438,6 +447,20 @@ export default function App() {
     </section>
   );
 
+  if (isHydrating) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center bg-zinc-950 px-4 text-zinc-100">
+        <div className="flex flex-col items-center gap-3">
+          <img src="/icon.svg" alt="" className="h-10 w-10 rounded-xl" />
+          <div className="inline-flex items-center gap-2 text-xs text-zinc-400">
+            <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+            <span>Loading your FretFlow studio…</span>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <>
       <AppShell
@@ -445,11 +468,16 @@ export default function App() {
         isWakeLocked={isWakeLocked}
         canPromptInstall={pwa.canPromptInstall}
         storageWarning={storageWarning}
+        syncStatus={syncStatus}
+        syncMessage={syncMessage}
+        userEmail={user?.email ?? ""}
+        userName={user?.name || ""}
         activeMobileTab={activeMobileTab}
         onSelectWorkspaceTab={setActiveMobileTab}
         onPromptInstall={() => void pwa.promptInstall()}
         onOpenQuickLog={handleOpenQuickLog}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onRefreshSync={() => void refreshFromServer()}
         topBanner={
           <InstallPromptBanner
             canPromptInstall={pwa.canPromptInstall}
@@ -575,6 +603,9 @@ export default function App() {
         canPromptInstall={pwa.canPromptInstall}
         showIosTip={pwa.showIosTip}
         isStandalone={pwa.isStandalone}
+        userEmail={user?.email ?? ""}
+        userName={user?.name || ""}
+        syncStatus={syncStatus}
         onClose={() => setIsSettingsOpen(false)}
         onUpdatePreferences={(payload) =>
           dispatch({ type: "UPDATE_PREFERENCES", payload })
@@ -582,7 +613,52 @@ export default function App() {
         onExportJson={exportStateJson}
         onImportJson={importStateJson}
         onPromptInstall={() => void pwa.promptInstall()}
+        onRefreshSync={() => void refreshFromServer()}
+        onLogout={() => {
+          setIsSettingsOpen(false);
+          logout();
+        }}
       />
     </>
+  );
+}
+
+export default function App() {
+  const {
+    user,
+    isCheckingSession,
+    isSigningIn,
+    authError,
+    loginWithGoogle,
+  } = useAuth();
+
+  if (isCheckingSession) {
+    return (
+      <main className="flex min-h-dvh flex-col items-center justify-center bg-zinc-950 px-4 text-zinc-100">
+        <div className="flex flex-col items-center gap-3">
+          <img src="/icon.svg" alt="" className="h-10 w-10 rounded-xl" />
+          <div className="inline-flex items-center gap-2 text-xs text-zinc-400">
+            <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+            <span>Checking session…</span>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  if (!user) {
+    return (
+      <LoginScreen
+        isSigningIn={isSigningIn}
+        error={authError}
+        onSignInWithGoogle={() => void loginWithGoogle()}
+      />
+    );
+  }
+
+  return (
+    <PracticeProvider key={user.id}>
+      <AuthenticatedApp />
+    </PracticeProvider>
   );
 }

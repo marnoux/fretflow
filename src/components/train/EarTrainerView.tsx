@@ -11,29 +11,20 @@ import {
   Piano,
   SlidersHorizontal,
 } from "lucide-react";
-import {
-  EAR_TRAINER_STORAGE_KEY,
-  type EarTrainerInstrument,
-  type EarTrainerMode,
-  type EarTrainerPersistedState,
-  type EarTrainerPreset,
-  type EarTrainerSettings,
-  type EarTrainerSubTab,
-  type MasteryFlames,
-  type ScaleDegreeSemitone,
-  type TrainingSessionRecord,
+import type {
+  EarTrainerInstrument,
+  EarTrainerMode,
+  EarTrainerPreset,
+  EarTrainerSettings,
+  EarTrainerSubTab,
+  MasteryFlames,
+  ScaleDegreeSemitone,
+  TrainingSessionRecord,
 } from "../../types/earTrainer";
-import {
-  createDefaultEarTrainerState,
-  createEmptyModeBucket,
-  sanitizeEarTrainerState,
-} from "../../utils/earTrainerDefaults";
+import { createEmptyModeBucket } from "../../utils/earTrainerDefaults";
 import { findPresetById, PATH_PRESETS } from "../../utils/earTrainerPresets";
 import { EarTrainerAudioEngine } from "../../utils/earTrainerAudio";
-import {
-  readSafeLocalStorage,
-  writeSafeLocalStorage,
-} from "../../hooks/useLocalStorage";
+import { usePractice } from "../../context/PracticeContext";
 import { ExerciseSessionView } from "./ExerciseSessionView";
 import { PresetPickerModal } from "./PresetPickerModal";
 import {
@@ -125,18 +116,8 @@ export function EarTrainerView({
   onAudioActiveChange,
   onLogEarTrainingSession,
 }: EarTrainerViewProps) {
-  const [state, setState] = useState<EarTrainerPersistedState>(() => {
-    const res = readSafeLocalStorage<EarTrainerPersistedState>(
-      EAR_TRAINER_STORAGE_KEY,
-      createDefaultEarTrainerState,
-      sanitizeEarTrainerState,
-    );
-    return res.value;
-  });
-
-  useEffect(() => {
-    writeSafeLocalStorage(EAR_TRAINER_STORAGE_KEY, state);
-  }, [state]);
+  const { earTrainerState: state, setEarTrainerState: setState } =
+    usePractice();
 
   // Persistent single audio engine for the Train workspace
   const engineRef = useRef<EarTrainerAudioEngine | null>(null);

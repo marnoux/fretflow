@@ -33,12 +33,14 @@ export interface ActiveProject {
 }
 
 export interface RiffClipMetadata {
-  id: string; // Matches key in IndexedDB audio store
+  id: string; // Matches PocketBase record ID & IndexedDB audio store key
   projectId: string | null;
   label: string; // Default: timestamp or active project name
   durationSeconds: number;
   mimeType: string;
   createdAt: string;
+  /** Stored filename in PocketBase `fretflow_riff_clips.audio` when synced */
+  remoteAudioFile?: string;
 }
 
 export interface UserPreferences {

@@ -200,7 +200,9 @@ function InlineClipPlayer({
             )}
             {!url && (
               <span className="text-zinc-500 italic">
-                Audio stored on original device
+                {clip.remoteAudioFile
+                  ? "Loading synced audio…"
+                  : "Audio stored on original device"}
               </span>
             )}
           </div>
@@ -267,8 +269,8 @@ export function RiffCaptureBar({
               {activeProject ? activeProject.title : "Unassigned"}
             </span>
             {storageMode === "session"
-              ? " (session memory)"
-              : " · offline device store"}
+              ? " · cloud sync (session cache)"
+              : " · synced to PocketBase"}
           </p>
         </div>
 

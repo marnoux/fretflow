@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import {
   BookMarked,
+  Cloud,
+  CloudAlert,
+  CloudOff,
   Download,
   Ear,
+  Loader2,
   Music2,
   Settings,
   Sun,
@@ -10,17 +14,23 @@ import {
   WifiOff,
 } from "lucide-react";
 import type { MobileTab } from "../../types/practice";
+import type { SyncStatus } from "../../context/PracticeContext";
 
 interface AppShellProps {
   isOnline: boolean;
   isWakeLocked: boolean;
   canPromptInstall: boolean;
   storageWarning: string | null;
+  syncStatus: SyncStatus;
+  syncMessage: string | null;
+  userEmail: string;
+  userName: string;
   activeMobileTab: MobileTab;
   onSelectWorkspaceTab: (tab: MobileTab) => void;
   onPromptInstall: () => void;
   onOpenQuickLog: () => void;
   onOpenSettings: () => void;
+  onRefreshSync: () => void;
   topBanner?: ReactNode;
   playWorkspaceSlot: ReactNode;
   trainWorkspaceSlot: ReactNode;
@@ -45,11 +55,16 @@ export function AppShell({
   isWakeLocked,
   canPromptInstall,
   storageWarning,
+  syncStatus,
+  syncMessage,
+  userEmail,
+  userName,
   activeMobileTab,
   onSelectWorkspaceTab,
   onPromptInstall,
   onOpenQuickLog,
   onOpenSettings,
+  onRefreshSync,
   topBanner,
   playWorkspaceSlot,
   trainWorkspaceSlot,
@@ -84,17 +99,64 @@ export function AppShell({
               FretFlow
             </span>
 
-            {!isOnline && (
+            {!isOnline ? (
               <span
                 role="status"
                 className="inline-flex items-center gap-1.5 rounded-full border border-teal-400/30 bg-teal-400/10 px-2.5 py-0.5 text-[11px] font-medium text-teal-300"
               >
                 <WifiOff className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span className="hidden sm:inline">
-                  Offline ready — local saving active
+                  Offline — cached locally
                 </span>
-                <span className="sm:hidden">Offline ready</span>
+                <span className="sm:hidden">Offline</span>
               </span>
+            ) : (
+              <button
+                type="button"
+                onClick={onRefreshSync}
+                title={`PocketBase sync (${userName || userEmail}) — click to refresh`}
+                className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  syncStatus === "error"
+                    ? "border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20"
+                    : syncStatus === "offline"
+                      ? "border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                      : "border-zinc-800 bg-zinc-900/90 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                }`}
+              >
+                {syncStatus === "syncing" || syncStatus === "loading" ? (
+                  <>
+                    <Loader2
+                      className="h-3 w-3 shrink-0 animate-spin text-amber-400"
+                      aria-hidden="true"
+                    />
+                    <span>Syncing</span>
+                  </>
+                ) : syncStatus === "error" ? (
+                  <>
+                    <CloudAlert
+                      className="h-3 w-3 shrink-0 text-amber-400"
+                      aria-hidden="true"
+                    />
+                    <span>Sync issue</span>
+                  </>
+                ) : syncStatus === "offline" ? (
+                  <>
+                    <CloudOff
+                      className="h-3 w-3 shrink-0 text-zinc-400"
+                      aria-hidden="true"
+                    />
+                    <span>Cached</span>
+                  </>
+                ) : (
+                  <>
+                    <Cloud
+                      className="h-3 w-3 shrink-0 text-teal-400"
+                      aria-hidden="true"
+                    />
+                    <span>Synced</span>
+                  </>
+                )}
+              </button>
             )}
 
             {isWakeLocked && (
@@ -215,6 +277,15 @@ export function AppShell({
             className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200"
           >
             {storageWarning}
+          </div>
+        )}
+
+        {syncMessage && !storageWarning && (
+          <div
+            role="status"
+            className="mb-3 rounded-xl border border-teal-400/30 bg-teal-400/10 px-3.5 py-2.5 text-xs text-teal-200"
+          >
+            {syncMessage}
           </div>
         )}
 

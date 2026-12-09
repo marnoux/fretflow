@@ -2,7 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
 import App from "./App";
-import { PracticeProvider } from "./context/PracticeContext";
+import { AuthProvider } from "./context/AuthContext";
 import "./index.css";
 
 // Automatically register and update the offline-first PWA service worker
@@ -17,8 +17,8 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <PracticeProvider>
+    <AuthProvider>
       <App />
-    </PracticeProvider>
+    </AuthProvider>
   </StrictMode>,
 );

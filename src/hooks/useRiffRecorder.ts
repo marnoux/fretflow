@@ -7,6 +7,7 @@ import {
   isIndexedDbAvailable,
   saveAudioBlob,
 } from "../utils/idbAudioStore";
+import { fetchRemoteRiffAudioBlob } from "../data/fretflow";
 import { requestDurableStorageOnce } from "./useLocalStorage";
 
 const PREFERRED_MIME_TYPES = [
@@ -53,15 +54,17 @@ export function getExtensionForMimeType(mimeType: string): string {
 }
 
 export interface UseRiffRecorderOptions {
+  userId: string;
   clips: RiffClipMetadata[];
   activeProjectId: string | null;
   activeProjectTitle: string | null;
-  onAddClip: (clip: RiffClipMetadata) => void;
+  onAddClip: (clip: RiffClipMetadata, audioBlob: Blob) => void;
   onDeleteClip: (id: string) => void;
 }
 
 export function useRiffRecorder(options: UseRiffRecorderOptions) {
   const {
+    userId,
     clips,
     activeProjectId,
     activeProjectTitle,
@@ -122,7 +125,18 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
           continue;
         }
         const inMemory = memoryBlobsRef.current.get(clip.id);
-        const blob = inMemory ?? (await getAudioBlob(clip.id));
+        let blob = inMemory ?? (await getAudioBlob(clip.id));
+        if (!blob && clip.remoteAudioFile) {
+          try {
+            blob = await fetchRemoteRiffAudioBlob(userId, clip);
+            if (blob) {
+              memoryBlobsRef.current.set(clip.id, blob);
+              void saveAudioBlob(clip.id, blob);
+            }
+          } catch {
+            // Offline or unreachable — clip will retry on next load/sync
+          }
+        }
         if (blob && !cancelled) {
           const url = URL.createObjectURL(blob);
           urlsRef.current[clip.id] = url;
@@ -139,7 +153,7 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
     return () => {
       cancelled = true;
     };
-  }, [clips]);
+  }, [clips, userId]);
 
   // Cleanup active recording and ObjectURLs on unmount
   useEffect(() => {
@@ -252,14 +266,17 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
           }
         });
 
-        onAddClipRef.current({
-          id: clipId,
-          projectId: activeProjectIdRef.current,
-          label,
-          durationSeconds,
-          mimeType: resolvedMime,
-          createdAt: now.toISOString(),
-        });
+        onAddClipRef.current(
+          {
+            id: clipId,
+            projectId: activeProjectIdRef.current,
+            label,
+            durationSeconds,
+            mimeType: resolvedMime,
+            createdAt: now.toISOString(),
+          },
+          blob,
+        );
       };
 
       recorder.onerror = () => {
@@ -319,40 +336,50 @@ export function useRiffRecorder(options: UseRiffRecorderOptions) {
     [onDeleteClip],
   );
 
-  const downloadClip = useCallback(async (clip: RiffClipMetadata) => {
-    let url = urlsRef.current[clip.id];
-    let ephemeral = false;
+  const downloadClip = useCallback(
+    async (clip: RiffClipMetadata) => {
+      let url = urlsRef.current[clip.id];
+      let ephemeral = false;
 
-    if (!url) {
-      const blob =
-        memoryBlobsRef.current.get(clip.id) ?? (await getAudioBlob(clip.id));
-      if (!blob) {
-        setError(
-          "Audio data for this clip is no longer stored on this device.",
-        );
-        return;
+      if (!url) {
+        let blob =
+          memoryBlobsRef.current.get(clip.id) ?? (await getAudioBlob(clip.id));
+        if (!blob && clip.remoteAudioFile) {
+          try {
+            blob = await fetchRemoteRiffAudioBlob(userId, clip);
+          } catch {
+            blob = null;
+          }
+        }
+        if (!blob) {
+          setError(
+            "Audio data for this clip is not available offline or on the server.",
+          );
+          return;
+        }
+        url = URL.createObjectURL(blob);
+        ephemeral = true;
       }
-      url = URL.createObjectURL(blob);
-      ephemeral = true;
-    }
 
-    const ext = getExtensionForMimeType(clip.mimeType);
-    const safeName = clip.label
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/(^-|-$)/g, "");
+      const ext = getExtensionForMimeType(clip.mimeType);
+      const safeName = clip.label
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/(^-|-$)/g, "");
 
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `${safeName || "riff-clip"}.${ext}`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `${safeName || "riff-clip"}.${ext}`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
 
-    if (ephemeral) {
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-  }, []);
+      if (ephemeral) {
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+    },
+    [userId],
+  );
 
   return {
     isSupported,

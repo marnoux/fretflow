@@ -19,7 +19,6 @@ import type {
   MixerState,
   PitchClass,
   ProgressionPreset,
-  ScalePlayerPersistedState,
 } from "../../types/scalePlayer";
 import {
   SCALES,
@@ -35,16 +34,8 @@ import {
   resolveCustomStepChord,
 } from "../../utils/musicTheory";
 import { getTuningLabel } from "../../utils/tunings";
-import {
-  DEFAULT_MIXER_STATE,
-  SCALE_PLAYER_STORAGE_KEY,
-  createDefaultScalePlayerState,
-  sanitizeScalePlayerState,
-} from "../../utils/scalePlayerDefaults";
-import {
-  readSafeLocalStorage,
-  writeSafeLocalStorage,
-} from "../../hooks/useLocalStorage";
+import { DEFAULT_MIXER_STATE } from "../../utils/scalePlayerDefaults";
+import { usePractice } from "../../context/PracticeContext";
 import {
   useScalePlayerAudio,
   type ResolvedProgressionSlot,
@@ -88,19 +79,8 @@ export function ScalePlayerView({
   globalMasterVolume,
   onAudioActiveChange,
 }: ScalePlayerViewProps) {
-  const [state, setState] = useState<ScalePlayerPersistedState>(() => {
-    const res = readSafeLocalStorage<ScalePlayerPersistedState>(
-      SCALE_PLAYER_STORAGE_KEY,
-      createDefaultScalePlayerState,
-      sanitizeScalePlayerState,
-    );
-    return res.value;
-  });
-
-  // Persist scale player settings smoothly
-  useEffect(() => {
-    writeSafeLocalStorage(SCALE_PLAYER_STORAGE_KEY, state);
-  }, [state]);
+  const { scalePlayerState: state, setScalePlayerState: setState } =
+    usePractice();
 
   // Transient UI states
   const [selectedChordDegree, setSelectedChordDegree] = useState<number>(0);
