@@ -241,6 +241,7 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
           isSubdivisionHalf,
           sig,
           beatSoundRef.current,
+          beatDurationSec / 2,
         );
       }
 

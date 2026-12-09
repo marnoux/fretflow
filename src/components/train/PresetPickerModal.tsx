@@ -1,12 +1,15 @@
 import { useState } from "react";
-import { Plus, Trash2, X } from "lucide-react";
+import { Flame, Plus, Trash2, X } from "lucide-react";
 import type {
   EarTrainerMode,
   EarTrainerPreset,
   MasteryFlames,
   ScaleDegreeSemitone,
 } from "../../types/earTrainer";
-import { PATH_PRESETS } from "../../utils/earTrainerPresets";
+import {
+  METAL_BUCKET_PRESETS,
+  PATH_PRESETS,
+} from "../../utils/earTrainerPresets";
 import { SCALE_DEGREES_BY_SEMITONE } from "../../utils/earTrainerTheory";
 import { SonofieldCircle } from "./SonofieldCircle";
 import { FlameBadge } from "./FlameBadge";
@@ -271,6 +274,69 @@ export function PresetPickerModal({
                     })}
                   </div>
                 )}
+              </div>
+
+              {/* Metal Emotional Bucket Presets */}
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <Flame className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                    Metal Emotional Buckets &amp; Drop A Scales
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {METAL_BUCKET_PRESETS.map((preset) => {
+                    const isSelected = preset.id === activePresetId;
+                    const flames = levelMastery[`${mode}:${preset.id}`] ?? 0;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          onSelectPreset(preset.id);
+                          onClose();
+                        }}
+                        className={`w-full rounded-2xl border p-3.5 text-left transition-colors ${
+                          isSelected
+                            ? "border-amber-400/70 bg-amber-400/15"
+                            : "border-zinc-800/90 bg-zinc-900/70 hover:border-amber-400/40 hover:bg-zinc-900"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-zinc-100">
+                            {preset.name}
+                          </span>
+                          {mode !== "freeplay" &&
+                            mode !== "pocket" &&
+                            mode !== "metal-sandbox" && (
+                              <FlameBadge flames={flames} />
+                            )}
+                        </div>
+                        <p className="mt-0.5 text-xs text-zinc-400">
+                          {preset.subtitle}
+                        </p>
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {preset.degrees.map((d) => {
+                            const m = SCALE_DEGREES_BY_SEMITONE[d];
+                            return (
+                              <span
+                                key={d}
+                                className="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  borderColor: `${m.color}55`,
+                                  backgroundColor: `${m.color}20`,
+                                  color: "#f4f4f5",
+                                }}
+                              >
+                                {m.label}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {/* Guided Path Levels */}

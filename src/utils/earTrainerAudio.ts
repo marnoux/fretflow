@@ -8,6 +8,11 @@ import type {
 import { createAudioContext } from "./audioSynth";
 import { unlockAudioContext } from "./iosAudioSession";
 import {
+  createGuitarCabinetChain,
+  triggerHighGainNote,
+  type GuitarCabinetChain,
+} from "./metalAudioDsp";
+import {
   degreeToFrequency,
   getCleanDroneMidi,
   getCleanPromptBaseMidi,
@@ -52,6 +57,7 @@ interface ActiveDroneHandle {
   tuning: EarTrainerTuning;
   groupGain: GainNode;
   stopNodes: AudioScheduledSourceNode[];
+  cab?: GuitarCabinetChain;
 }
 
 export class EarTrainerAudioEngine {
@@ -64,6 +70,7 @@ export class EarTrainerAudioEngine {
   private activeDrone: ActiveDroneHandle | null = null;
   private activeNoteCleanups: Set<() => void> = new Set();
   private sequenceTimers: Set<number> = new Set();
+  private chugIntervalId: number | null = null;
 
   private globalMasterVolume = 0.75;
   private droneVolume = 0.55;
@@ -172,6 +179,91 @@ export class EarTrainerAudioEngine {
     this.fadeOutDrone(0.32);
 
     const now = ctx.currentTime;
+
+    if (droneMode === "distorted-a") {
+      // High-gain Drop A sustained amp drone (low A1 = MIDI 33, plus A2 harmonic weight)
+      const lowMidi = rootPc >= 7 ? 24 + rootPc : 36 + rootPc; // G1(31)..F#2(42); A -> 33 (55Hz)
+      const lowFreq = midiToFrequency(lowMidi);
+
+      const groupGain = ctx.createGain();
+      groupGain.gain.setValueAtTime(0.0001, now);
+      groupGain.gain.linearRampToValueAtTime(0.95, now + 0.35);
+      groupGain.connect(this.droneBus);
+
+      const cab = createGuitarCabinetChain(ctx, groupGain, {
+        drive: 42,
+        cabCutoffHz: 2500,
+        outputGain: 0.42,
+      });
+
+      const breatheLpf = ctx.createBiquadFilter();
+      breatheLpf.type = "lowpass";
+      breatheLpf.frequency.setValueAtTime(920, now);
+      breatheLpf.Q.setValueAtTime(0.8, now);
+      breatheLpf.connect(cab.input);
+
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      lfo.type = "sine";
+      lfo.frequency.setValueAtTime(0.18, now);
+      lfoGain.gain.setValueAtTime(140, now);
+      lfo.connect(lfoGain);
+      lfoGain.connect(breatheLpf.frequency);
+
+      const sawLowA = ctx.createOscillator();
+      const sawLowB = ctx.createOscillator();
+      const octSaw = ctx.createOscillator();
+      const subSine = ctx.createOscillator();
+
+      sawLowA.type = "sawtooth";
+      sawLowB.type = "sawtooth";
+      octSaw.type = "sawtooth";
+      subSine.type = "sine";
+
+      sawLowA.frequency.setValueAtTime(lowFreq, now);
+      sawLowB.frequency.setValueAtTime(lowFreq, now);
+      sawLowA.detune.setValueAtTime(-5, now);
+      sawLowB.detune.setValueAtTime(5, now);
+      octSaw.frequency.setValueAtTime(lowFreq * 2, now);
+      subSine.frequency.setValueAtTime(lowFreq, now);
+
+      const lowMix = ctx.createGain();
+      lowMix.gain.setValueAtTime(0.55, now);
+      const octMix = ctx.createGain();
+      octMix.gain.setValueAtTime(0.32, now);
+      const subMix = ctx.createGain();
+      subMix.gain.setValueAtTime(0.34, now);
+
+      sawLowA.connect(lowMix);
+      sawLowB.connect(lowMix);
+      lowMix.connect(breatheLpf);
+
+      octSaw.connect(octMix);
+      octMix.connect(breatheLpf);
+
+      subSine.connect(subMix);
+      subMix.connect(groupGain);
+
+      const stopNodes: AudioScheduledSourceNode[] = [
+        lfo,
+        sawLowA,
+        sawLowB,
+        octSaw,
+        subSine,
+      ];
+      stopNodes.forEach((n) => n.start(now));
+
+      this.activeDrone = {
+        rootPc,
+        droneMode,
+        tuning,
+        groupGain,
+        stopNodes,
+        cab,
+      };
+      return;
+    }
+
     const droneMidi = getCleanDroneMidi(rootPc);
     const rootFreq = midiToFrequency(droneMidi);
 
@@ -299,6 +391,7 @@ export class EarTrainerAudioEngine {
             // ignore
           }
         });
+        drone.cab?.disconnect();
         try {
           drone.groupGain.disconnect();
         } catch {
@@ -363,6 +456,13 @@ export class EarTrainerAudioEngine {
         break;
       case "guitar":
         nodes = this.triggerGuitar(ctx, voiceGain, freq, startTime, duration, velocity * 0.42);
+        break;
+      case "high-gain":
+        nodes = triggerHighGainNote(ctx, voiceGain, freq, {
+          time: startTime,
+          duration,
+          velocity: velocity * 0.78,
+        });
         break;
       case "flute":
         nodes = this.triggerFlute(ctx, voiceGain, freq, startTime, duration, velocity * 0.38);
@@ -935,7 +1035,210 @@ export class EarTrainerAudioEngine {
     return [osc1, osc2, fund];
   }
 
+  /**
+   * Plays a single high-gain metal fret (0..12) on an open tonic string
+   * (defaults to Drop A: A1=33 for chug/low 7th, A2=45 for articulate 5th-string intervals).
+   */
+  public playMetalFretNote(
+    rootPc: PitchClass,
+    fret: number,
+    options?: {
+      register?: "low-7th" | "mid-5th";
+      palmMute?: boolean;
+      duration?: number;
+      velocity?: number;
+      time?: number;
+      stopPrevious?: boolean;
+    },
+  ): void {
+    const ctx = this.unlock();
+    if (!ctx || !this.noteBus) {
+      return;
+    }
+    if (options?.stopPrevious) {
+      this.stopActiveNotes();
+    }
+
+    const lowRootMidi = rootPc >= 7 ? 24 + rootPc : 36 + rootPc; // A -> 33 (A1)
+    const baseMidi =
+      options?.register === "low-7th" ? lowRootMidi : lowRootMidi + 12; // A2 = 45
+    const midi = baseMidi + fret;
+    const freq = midiToFrequency(midi);
+    const startTime = options?.time ?? ctx.currentTime + 0.005;
+    const palmMute = Boolean(options?.palmMute);
+    const duration = palmMute
+      ? (options?.duration ?? 0.16)
+      : (options?.duration ?? 1.45);
+    const velocity = options?.velocity ?? 0.86;
+
+    const voiceGain = ctx.createGain();
+    voiceGain.gain.setValueAtTime(1, startTime);
+    voiceGain.connect(this.noteBus);
+
+    const nodes = triggerHighGainNote(ctx, voiceGain, freq, {
+      time: startTime,
+      duration,
+      velocity,
+      palmMute,
+    });
+
+    const cleanup = () => {
+      try {
+        const now = ctx.currentTime;
+        voiceGain.gain.cancelScheduledValues(now);
+        voiceGain.gain.setValueAtTime(
+          Math.max(0.0001, voiceGain.gain.value),
+          now,
+        );
+        voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.04);
+        nodes.forEach((n) => {
+          try {
+            n.stop(now + 0.05);
+          } catch {
+            // ignore
+          }
+        });
+        window.setTimeout(() => {
+          try {
+            voiceGain.disconnect();
+          } catch {
+            // ignore
+          }
+        }, 70);
+      } catch {
+        // ignore
+      }
+    };
+
+    this.activeNoteCleanups.add(cleanup);
+    const cleanupMs = Math.max(
+      180,
+      (startTime - ctx.currentTime + duration + 0.45) * 1000,
+    );
+    const timerId = window.setTimeout(() => {
+      this.sequenceTimers.delete(timerId);
+      this.activeNoteCleanups.delete(cleanup);
+      try {
+        voiceGain.disconnect();
+      } catch {
+        // ignore
+      }
+    }, cleanupMs);
+    this.sequenceTimers.add(timerId);
+  }
+
+  /**
+   * Starts a steady palm-muted open-string 8th-note chug pulse for testing intervals
+   * in a realistic metal riff context.
+   */
+  public startChugPulse(
+    rootPc: PitchClass,
+    bpm = 120,
+    onChug?: (pulseIdx: number) => void,
+  ): void {
+    this.stopChugPulse();
+    const ctx = this.unlock();
+    if (!ctx || !this.droneBus) {
+      return;
+    }
+
+    const safeBpm = Math.max(70, Math.min(200, bpm));
+    const eighthMs = (60 / safeBpm / 2) * 1000;
+    const lowRootMidi = rootPc >= 7 ? 24 + rootPc : 36 + rootPc; // A1 = 33
+    const lowFreq = midiToFrequency(lowRootMidi);
+    let idx = 0;
+
+    const fireChug = () => {
+      const activeCtx = this.ctx;
+      const dest = this.droneBus;
+      if (!activeCtx || !dest) return;
+      const accent = idx % 4 === 0 ? 0.92 : idx % 2 === 0 ? 0.72 : 0.58;
+      triggerHighGainNote(activeCtx, dest, lowFreq, {
+        time: activeCtx.currentTime + 0.01,
+        duration: Math.min(0.18, eighthMs / 1000 * 0.72),
+        velocity: accent,
+        palmMute: true,
+        drive: 56,
+      });
+      onChug?.(idx);
+      idx += 1;
+    };
+
+    fireChug();
+    this.chugIntervalId = window.setInterval(fireChug, eighthMs);
+  }
+
+  public stopChugPulse(): void {
+    if (this.chugIntervalId !== null) {
+      window.clearInterval(this.chugIntervalId);
+      this.chugIntervalId = null;
+    }
+  }
+
+  /**
+   * Plays a Mood-Switch Riff Roulette pattern (alternating low open palm-muted chugs
+   * and ringing fretted bucket notes) with synced step callbacks.
+   */
+  public playRiffRouletteSequence(
+    rootPc: PitchClass,
+    events: readonly {
+      fret: number;
+      palmMute: boolean;
+      stepIndex: number | null;
+    }[],
+    options?: {
+      bpm?: number;
+      register?: "low-7th" | "mid-5th";
+      onEventStep?: (eventIdx: number) => void;
+      onComplete?: () => void;
+    },
+  ): void {
+    const ctx = this.unlock();
+    if (!ctx || events.length === 0) {
+      return;
+    }
+    this.stopActiveNotes();
+
+    const bpm = Math.max(75, Math.min(180, options?.bpm ?? 126));
+    const eighthSec = 60 / bpm / 2;
+    const startAt = ctx.currentTime + 0.04;
+    let cursor = startAt;
+
+    events.forEach((ev, idx) => {
+      const evDur = ev.palmMute ? eighthSec : eighthSec * 2;
+      this.playMetalFretNote(rootPc, ev.fret, {
+        register: ev.palmMute ? "low-7th" : (options?.register ?? "mid-5th"),
+        palmMute: ev.palmMute,
+        time: cursor,
+        duration: ev.palmMute ? eighthSec * 0.72 : evDur * 1.15,
+        velocity: ev.palmMute ? 0.8 : 0.9,
+        stopPrevious: false,
+      });
+
+      if (options?.onEventStep) {
+        const delayMs = Math.max(0, (cursor - ctx.currentTime) * 1000);
+        const tId = window.setTimeout(() => {
+          this.sequenceTimers.delete(tId);
+          options.onEventStep?.(idx);
+        }, delayMs);
+        this.sequenceTimers.add(tId);
+      }
+
+      cursor += evDur;
+    });
+
+    if (options?.onComplete) {
+      const endMs = Math.max(120, (cursor - ctx.currentTime + 0.22) * 1000);
+      const endId = window.setTimeout(() => {
+        this.sequenceTimers.delete(endId);
+        options.onComplete?.();
+      }, endMs);
+      this.sequenceTimers.add(endId);
+    }
+  }
+
   public dispose(): void {
+    this.stopChugPulse();
     this.stopActiveNotes();
     this.fadeOutDrone(0.08);
     if (this.ctx) {

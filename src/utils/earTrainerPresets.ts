@@ -104,10 +104,58 @@ export const PATH_PRESETS: readonly EarTrainerPreset[] = [
   },
 ] as const;
 
+/**
+ * Metal Emotional Bucket & Drop A Scale presets for high-gain interval recognition.
+ */
+export const METAL_BUCKET_PRESETS: readonly EarTrainerPreset[] = [
+  {
+    id: "metal-power-bucket",
+    name: "Metal · Power Bucket",
+    subtitle: "P4, P5 & Octave — Smoke on the Water, The Trooper, Immigrant Song",
+    degrees: [0, 5, 7],
+    defaultMelodyLength: 3,
+  },
+  {
+    id: "metal-evil-tension",
+    name: "Metal · Evil Tension Bucket",
+    subtitle: "m2, Tritone & M7 — Master of Puppets, Black Sabbath, Powerslave",
+    degrees: [0, 1, 6, 11],
+    defaultMelodyLength: 3,
+  },
+  {
+    id: "metal-melody-bucket",
+    name: "Metal · Melody Bucket",
+    subtitle: "m3, M3, m6 & M6 — Iron Man, Wasted Years, Fade to Black",
+    degrees: [0, 3, 4, 8, 9],
+    defaultMelodyLength: 4,
+  },
+  {
+    id: "metal-harmonic-minor",
+    name: "Metal · Harmonic Minor",
+    subtitle: "Gothic & neoclassical — dramatic ♭6 ↔ 7 pull",
+    degrees: [0, 2, 3, 5, 7, 8, 11],
+    defaultMelodyLength: 4,
+  },
+  {
+    id: "metal-phrygian-dominant",
+    name: "Metal · Phrygian Dominant",
+    subtitle: "Exotic tech-death — razor ♭2 + Major 3rd clash",
+    degrees: [0, 1, 4, 5, 7, 8, 10],
+    defaultMelodyLength: 4,
+  },
+  {
+    id: "metal-all-buckets",
+    name: "Metal · All 4 Emotional Buckets",
+    subtitle: "Power, Evil Tension, Melody & Connectors over Open A",
+    degrees: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+    defaultMelodyLength: 4,
+  },
+] as const;
+
 export function getAllPresets(
   customPresets: readonly EarTrainerPreset[],
 ): EarTrainerPreset[] {
-  return [...PATH_PRESETS, ...customPresets];
+  return [...METAL_BUCKET_PRESETS, ...PATH_PRESETS, ...customPresets];
 }
 
 export function findPresetById(
@@ -115,6 +163,7 @@ export function findPresetById(
   customPresets: readonly EarTrainerPreset[],
 ): EarTrainerPreset {
   return (
+    METAL_BUCKET_PRESETS.find((p) => p.id === presetId) ??
     PATH_PRESETS.find((p) => p.id === presetId) ??
     customPresets.find((p) => p.id === presetId) ??
     PATH_PRESETS[2]

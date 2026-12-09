@@ -29,7 +29,7 @@ export const DEFAULT_EAR_TRAINER_SETTINGS: EarTrainerSettings = {
   droneVolume: 0.55,
   noteVolume: 0.85,
   keyMode: "fixed",
-  fixedRootPc: 0, // C
+  fixedRootPc: 9, // A (pairs directly with Drop A training)
   octaveSpan: 1,
   questionCount: 15,
   melodyLength: 3,
@@ -75,6 +75,7 @@ export function createDefaultEarTrainerState(): EarTrainerPersistedState {
       voice: "path-2-major-triad",
       pocket: "path-4-major-scale",
       freeplay: "path-12-chromatic",
+      "metal-sandbox": "metal-all-buckets",
     },
     customPresets: [],
     levelMastery: {},
@@ -93,12 +94,17 @@ const VALID_INSTRUMENTS = new Set<EarTrainerInstrument>([
   "warm",
   "piano",
   "guitar",
+  "high-gain",
   "flute",
   "strings",
   "choir",
 ]);
 const VALID_TUNINGS = new Set<EarTrainerTuning>(["equal", "just"]);
-const VALID_DRONE_MODES = new Set<DroneMode>(["root-fifth", "root-only"]);
+const VALID_DRONE_MODES = new Set<DroneMode>([
+  "root-fifth",
+  "root-only",
+  "distorted-a",
+]);
 const VALID_KEY_MODES = new Set<KeySelectionMode>(["fixed", "random"]);
 
 function clamp(n: unknown, min: number, max: number, fallback: number): number {
@@ -252,6 +258,10 @@ export function sanitizeEarTrainerState(
       typeof rawActivePresets.freeplay === "string"
         ? rawActivePresets.freeplay
         : defaults.activePresetByMode.freeplay,
+    "metal-sandbox":
+      typeof rawActivePresets["metal-sandbox"] === "string"
+        ? rawActivePresets["metal-sandbox"]
+        : defaults.activePresetByMode["metal-sandbox"],
   };
 
   const customPresets: EarTrainerPreset[] = Array.isArray(obj.customPresets)

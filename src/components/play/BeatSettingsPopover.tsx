@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Hand, Minus, Play, Plus, Square, X } from "lucide-react";
 import type { BeatSoundMode, PlayTimeSignature } from "../../types/scalePlayer";
 import { PLAY_TIME_SIGNATURES } from "../../utils/musicTheory";
+import { METAL_GROOVES } from "../../utils/metalGrooves";
 
 interface BeatSettingsPopoverProps {
   isOpen: boolean;
@@ -109,7 +110,7 @@ export function BeatSettingsPopover({
         {/* Sound */}
         <div className="mt-4">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-            Sound
+            Standard
           </p>
           <div className="mt-2 grid grid-cols-2 gap-1.5">
             {SOUND_OPTIONS.map((opt) => {
@@ -127,6 +128,35 @@ export function BeatSettingsPopover({
                   }`}
                 >
                   {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Metal Drum Grooves */}
+        <div className="mt-3.5">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-amber-300/90">
+            Metal Grooves (4/4)
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            {METAL_GROOVES.map((g) => {
+              const active = beatSound === g.id;
+              return (
+                <button
+                  key={g.id}
+                  id={`btn-beat-${g.id}`}
+                  type="button"
+                  title={g.description}
+                  onClick={() => onChangeBeatSound(g.id)}
+                  aria-pressed={active}
+                  className={`min-h-9 rounded-xl border px-2 text-xs font-medium transition-colors touch-manipulation ${
+                    active
+                      ? "border-amber-400/70 bg-amber-400/15 text-amber-200"
+                      : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                  }`}
+                >
+                  {g.shortLabel}
                 </button>
               );
             })}

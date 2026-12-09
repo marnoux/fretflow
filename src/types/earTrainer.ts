@@ -23,7 +23,8 @@ export type EarTrainerMode =
   | "melodies"
   | "voice"
   | "pocket"
-  | "freeplay";
+  | "freeplay"
+  | "metal-sandbox";
 
 export type EarTrainerSubTab = "home" | "stats" | "guide" | "settings";
 
@@ -31,13 +32,14 @@ export type EarTrainerInstrument =
   | "warm"
   | "piano"
   | "guitar"
+  | "high-gain"
   | "flute"
   | "strings"
   | "choir";
 
 export type EarTrainerTuning = "equal" | "just";
 
-export type DroneMode = "root-fifth" | "root-only";
+export type DroneMode = "root-fifth" | "root-only" | "distorted-a";
 
 export type KeySelectionMode = "fixed" | "random";
 
@@ -119,7 +121,7 @@ export type MasteryFlames = 0 | 1 | 2 | 3;
 
 export interface TrainingSessionRecord {
   id: string;
-  mode: Exclude<EarTrainerMode, "freeplay">;
+  mode: Exclude<EarTrainerMode, "freeplay" | "metal-sandbox">;
   presetId: string;
   presetName: string;
   accuracy: number; // 0..100
@@ -138,7 +140,7 @@ export interface EarTrainerPersistedState {
   /** Keyed by `${mode}:${presetId}` -> best flames (0..3) */
   levelMastery: Record<string, MasteryFlames>;
   statsByMode: Record<
-    Exclude<EarTrainerMode, "freeplay" | "pocket">,
+    Exclude<EarTrainerMode, "freeplay" | "pocket" | "metal-sandbox">,
     ModeStatBucket
   >;
   pocketPromptsHeard: number;

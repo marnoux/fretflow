@@ -11,6 +11,11 @@ import { TIME_SIGNATURE_SPECS } from "./musicTheory";
 import { midiToFrequency } from "./tunings";
 import { createAudioContext, scheduleClickSound } from "./audioSynth";
 import { unlockAudioContext } from "./iosAudioSession";
+import { triggerHighGainChord, triggerHighGainNote } from "./metalAudioDsp";
+import {
+  isMetalGrooveId,
+  scheduleMetalGrooveEighthPair,
+} from "./metalGrooves";
 
 export function dbToGain(db: number): number {
   if (db <= -36) {
@@ -219,23 +224,29 @@ export class ScaleAudioEngine {
     }
 
     const nodes =
-      sound === "guitar"
-        ? this.triggerPluckedGuitarVoice(
-            ctx,
-            dest,
-            freq,
-            startTime,
+      sound === "high-gain"
+        ? triggerHighGainNote(ctx, dest, freq, {
+            time: startTime,
             duration,
-            velocity * 0.42,
-          )
-        : this.triggerPianoVoice(
-            ctx,
-            dest,
-            freq,
-            startTime,
-            duration,
-            velocity * 0.44,
-          );
+            velocity: velocity * 0.78,
+          })
+        : sound === "guitar"
+          ? this.triggerPluckedGuitarVoice(
+              ctx,
+              dest,
+              freq,
+              startTime,
+              duration,
+              velocity * 0.42,
+            )
+          : this.triggerPianoVoice(
+              ctx,
+              dest,
+              freq,
+              startTime,
+              duration,
+              velocity * 0.44,
+            );
 
     if (options?.trackForScalePreview && voiceGain) {
       const capturedGain = voiceGain;
@@ -375,69 +386,87 @@ export class ScaleAudioEngine {
       stopNodes.push(...nodes);
     }
 
-    // 2. Chord tones (for drone-only voicing, play root octave subtly above bass too)
+    // 2. Chord tones (high-gain sums notes into the amp/cab stage for authentic distortion crunch)
     const chordMidis = chord.voicedMidi;
-    const strumStep = sound === "guitar" ? 0.022 : sound === "piano" ? 0.008 : 0.004;
-    const baseLevel =
-      chordMidis.length === 1
-        ? 0.24
-        : Math.min(0.22, 0.56 / Math.sqrt(chordMidis.length));
+    if (sound === "high-gain") {
+      // Drop chord voicing down an octave into chunky Drop A rhythm register when appropriate
+      const activeMidis = chordMidis
+        .filter((_, idx) => (noteWeights[Math.min(idx, noteWeights.length - 1)] ?? 0.85) > 0.005)
+        .map((m) => (m >= 57 ? m - 12 : m));
+      const hgNodes = triggerHighGainChord(
+        ctx,
+        voiceGroupGain,
+        activeMidis.length > 0 ? activeMidis : chordMidis,
+        {
+          time: startTime,
+          duration,
+          velocity: 0.72,
+        },
+      );
+      stopNodes.push(...hgNodes);
+    } else {
+      const strumStep = sound === "guitar" ? 0.022 : sound === "piano" ? 0.008 : 0.004;
+      const baseLevel =
+        chordMidis.length === 1
+          ? 0.24
+          : Math.min(0.22, 0.56 / Math.sqrt(chordMidis.length));
 
-    chordMidis.forEach((midi, idx) => {
-      const degreeWeight = noteWeights[Math.min(idx, noteWeights.length - 1)] ?? 0.85;
-      if (degreeWeight <= 0.005) {
-        return;
-      }
-      const noteTime = startTime + idx * strumStep;
-      const freq = midiToFrequency(midi);
-      const gainLevel = baseLevel * degreeWeight;
+      chordMidis.forEach((midi, idx) => {
+        const degreeWeight = noteWeights[Math.min(idx, noteWeights.length - 1)] ?? 0.85;
+        if (degreeWeight <= 0.005) {
+          return;
+        }
+        const noteTime = startTime + idx * strumStep;
+        const freq = midiToFrequency(midi);
+        const gainLevel = baseLevel * degreeWeight;
 
-      let nodes: AudioScheduledSourceNode[];
-      switch (sound) {
-        case "pad":
-          nodes = this.triggerPadVoice(
-            ctx,
-            voiceGroupGain,
-            freq,
-            noteTime,
-            duration,
-            gainLevel,
-          );
-          break;
-        case "piano":
-          nodes = this.triggerPianoVoice(
-            ctx,
-            voiceGroupGain,
-            freq,
-            noteTime,
-            duration,
-            gainLevel * 1.15,
-          );
-          break;
-        case "guitar":
-          nodes = this.triggerPluckedGuitarVoice(
-            ctx,
-            voiceGroupGain,
-            freq,
-            noteTime,
-            duration,
-            gainLevel * 1.25,
-          );
-          break;
-        case "default":
-        default:
-          nodes = this.triggerElectricPianoVoice(
-            ctx,
-            voiceGroupGain,
-            freq,
-            noteTime,
-            duration,
-            gainLevel * 1.1,
-          );
-          break;
-      }
-      stopNodes.push(...nodes);
-    });
+        let nodes: AudioScheduledSourceNode[];
+        switch (sound) {
+          case "pad":
+            nodes = this.triggerPadVoice(
+              ctx,
+              voiceGroupGain,
+              freq,
+              noteTime,
+              duration,
+              gainLevel,
+            );
+            break;
+          case "piano":
+            nodes = this.triggerPianoVoice(
+              ctx,
+              voiceGroupGain,
+              freq,
+              noteTime,
+              duration,
+              gainLevel * 1.15,
+            );
+            break;
+          case "guitar":
+            nodes = this.triggerPluckedGuitarVoice(
+              ctx,
+              voiceGroupGain,
+              freq,
+              noteTime,
+              duration,
+              gainLevel * 1.25,
+            );
+            break;
+          case "default":
+          default:
+            nodes = this.triggerElectricPianoVoice(
+              ctx,
+              voiceGroupGain,
+              freq,
+              noteTime,
+              duration,
+              gainLevel * 1.1,
+            );
+            break;
+        }
+        stopNodes.push(...nodes);
+      });
+    }
 
     // Auto-remove cleanup callback once chord finishes naturally
     const cleanupDelayMs = Math.max(
@@ -463,10 +492,24 @@ export class ScaleAudioEngine {
     isSubdivisionHalf: boolean,
     timeSignature: PlayTimeSignature,
     beatSound: BeatSoundMode,
+    halfBeatDurationSec = 0.22,
   ): void {
     const ctx = this.ctx;
     const dest = this.beatGain;
     if (!ctx || !dest) {
+      return;
+    }
+
+    if (isMetalGrooveId(beatSound)) {
+      const eighthStep = beatIndexInBar * 2 + (isSubdivisionHalf ? 1 : 0);
+      scheduleMetalGrooveEighthPair(
+        ctx,
+        dest,
+        time,
+        eighthStep,
+        halfBeatDurationSec,
+        beatSound,
+      );
       return;
     }
 

@@ -71,12 +71,14 @@ const CHORD_SOUNDS: readonly { id: ChordSoundPreset; label: string }[] = [
   { id: "pad", label: "Pad" },
   { id: "piano", label: "Piano" },
   { id: "guitar", label: "Guitar" },
+  { id: "high-gain", label: "High-Gain" },
 ];
 
 const FRETBOARD_SOUNDS: readonly { id: FretboardSoundPreset; label: string }[] =
   [
     { id: "piano", label: "Piano" },
     { id: "guitar", label: "Guitar" },
+    { id: "high-gain", label: "High-Gain" },
   ];
 
 function ToggleRow({
@@ -607,7 +609,7 @@ export function PlaySettingsModal({
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                   Chord sound
                 </p>
-                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                <div className="mt-2 grid grid-cols-3 gap-1.5">
                   {CHORD_SOUNDS.map((s) => (
                     <button
                       key={s.id}
@@ -615,7 +617,9 @@ export function PlaySettingsModal({
                       onClick={() => onUpdateMixer({ chordSound: s.id })}
                       className={`min-h-8 rounded-lg border text-xs font-medium ${
                         mixer.chordSound === s.id
-                          ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
+                          ? s.id === "high-gain"
+                            ? "border-amber-400/70 bg-amber-400/15 text-amber-200"
+                            : "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
                           : "border-zinc-800 bg-zinc-950 text-zinc-300"
                       }`}
                     >
@@ -629,7 +633,7 @@ export function PlaySettingsModal({
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                   Fretboard sound
                 </p>
-                <div className="mt-2 grid grid-cols-2 gap-1.5">
+                <div className="mt-2 grid grid-cols-3 gap-1.5">
                   {FRETBOARD_SOUNDS.map((s) => (
                     <button
                       key={s.id}
@@ -637,7 +641,9 @@ export function PlaySettingsModal({
                       onClick={() => onUpdateMixer({ fretboardSound: s.id })}
                       className={`min-h-8 rounded-lg border text-xs font-medium ${
                         mixer.fretboardSound === s.id
-                          ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
+                          ? s.id === "high-gain"
+                            ? "border-amber-400/70 bg-amber-400/15 text-amber-200"
+                            : "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
                           : "border-zinc-800 bg-zinc-950 text-zinc-300"
                       }`}
                     >

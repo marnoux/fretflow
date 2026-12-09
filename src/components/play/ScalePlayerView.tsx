@@ -34,6 +34,7 @@ import {
   resolveCustomStepChord,
 } from "../../utils/musicTheory";
 import { getTuningLabel } from "../../utils/tunings";
+import { isMetalGrooveId } from "../../utils/metalGrooves";
 import { DEFAULT_MIXER_STATE } from "../../utils/scalePlayerDefaults";
 import { usePractice } from "../../context/PracticeContext";
 import {
@@ -41,6 +42,7 @@ import {
   type ResolvedProgressionSlot,
 } from "../../hooks/useScalePlayerAudio";
 import { Fretboard } from "./Fretboard";
+import { FretboardFocusBar } from "./FretboardFocusBar";
 import { ChordDeck } from "./ChordDeck";
 import { ScaleSelectorDrawer } from "./ScaleSelectorDrawer";
 import { JamScalesDialog } from "./JamScalesDialog";
@@ -384,9 +386,13 @@ export function ScalePlayerView({
   const handleChangeBeatSound = useCallback((beatSound: BeatSoundMode) => {
     setState((prev) => {
       let nextSig = prev.timeSignature;
-      if (beatSound === "groove-4-4") nextSig = "4/4";
-      else if (beatSound === "groove-6-8") nextSig = "6/8";
-      else if (beatSound === "groove-7-4") nextSig = "7/4";
+      if (beatSound === "groove-4-4" || isMetalGrooveId(beatSound)) {
+        nextSig = "4/4";
+      } else if (beatSound === "groove-6-8") {
+        nextSig = "6/8";
+      } else if (beatSound === "groove-7-4") {
+        nextSig = "7/4";
+      }
       return { ...prev, beatSound, timeSignature: nextSig };
     });
   }, []);
@@ -913,6 +919,15 @@ export function ScalePlayerView({
           </div>
         </div>
 
+        {/* Drop A Mirror & Anti-Overload Focus Bar */}
+        <FretboardFocusBar
+          rootPc={state.rootPc}
+          activeScale={activeFretboardScale}
+          tuning={state.tuning}
+          display={state.display}
+          onUpdateDisplay={handleUpdateDisplay}
+        />
+
         {/* Interactive Multi-String Fretboard */}
         {activeChord && (
           <Fretboard
@@ -1100,7 +1115,9 @@ export function ScalePlayerView({
             ...prev,
             timeSignature,
             beatSound:
-              prev.beatSound === "groove-4-4" && timeSignature !== "4/4"
+              (prev.beatSound === "groove-4-4" ||
+                isMetalGrooveId(prev.beatSound)) &&
+              timeSignature !== "4/4"
                 ? "click"
                 : prev.beatSound === "groove-6-8" && timeSignature !== "6/8"
                   ? "click"

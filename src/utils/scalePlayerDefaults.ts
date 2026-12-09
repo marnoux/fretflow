@@ -3,6 +3,7 @@ import type {
   ChordSoundPreset,
   ChordVoicing,
   FretCount,
+  FretboardFocusOverlay,
   FretboardLabelMode,
   FretboardPalette,
   FretboardSoundPreset,
@@ -45,8 +46,8 @@ export const DEFAULT_MIXER_STATE: MixerState = {
 export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
   return {
     schemaVersion: SCALE_PLAYER_SCHEMA_VERSION,
-    rootPc: 9, // A (matches A Major Ionian default & pairs nicely with 7-string Drop A!)
-    scaleId: "ionian",
+    rootPc: 9, // A (pairs directly with 7-string Drop A!)
+    scaleId: "aeolian", // A Natural Minor default for Drop A Metal
     jamScaleId: null,
     fretboardView: "safe",
     labelMode: "off",
@@ -58,7 +59,7 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
     timeSignature: "4/4",
     beatSound: "click",
     barsPerChord: 1,
-    activeProgressionId: "one-five",
+    activeProgressionId: "minor-axis",
     customProgressions: [],
     tuning: createDefaultTuningConfig(),
     mixer: {
@@ -74,6 +75,11 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
       colourByDegree: false,
       moneyNotes: false,
       showTips: true,
+      mirrorFifthString: false,
+      focusOverlay: "none",
+      islandLowerStringIdx: 0,
+      islandStartFret: 5,
+      chunkAnchorFret: 5,
     },
     hasDismissedStartTip: false,
   };
@@ -101,14 +107,30 @@ const VALID_BEAT_SOUNDS = new Set<BeatSoundMode>([
   "groove-4-4",
   "groove-6-8",
   "groove-7-4",
+  "metal-double-kick",
+  "metal-breakdown",
+  "metal-gallop",
+  "metal-thrash",
 ]);
 const VALID_CHORD_SOUNDS = new Set<ChordSoundPreset>([
   "default",
   "pad",
   "piano",
   "guitar",
+  "high-gain",
 ]);
-const VALID_FRET_SOUNDS = new Set<FretboardSoundPreset>(["piano", "guitar"]);
+const VALID_FRET_SOUNDS = new Set<FretboardSoundPreset>([
+  "piano",
+  "guitar",
+  "high-gain",
+]);
+const VALID_FOCUS_OVERLAYS = new Set<FretboardFocusOverlay>([
+  "none",
+  "island",
+  "chunks",
+  "inlays",
+  "octaves",
+]);
 const VALID_PALETTES = new Set<FretboardPalette>([
   "classic",
   "original",
@@ -310,6 +332,36 @@ export function sanitizeScalePlayerState(
         rawDisplay.showTips !== undefined
           ? Boolean(rawDisplay.showTips)
           : defaults.display.showTips,
+      mirrorFifthString: Boolean(rawDisplay.mirrorFifthString),
+      focusOverlay: VALID_FOCUS_OVERLAYS.has(
+        rawDisplay.focusOverlay as FretboardFocusOverlay,
+      )
+        ? (rawDisplay.focusOverlay as FretboardFocusOverlay)
+        : defaults.display.focusOverlay,
+      islandLowerStringIdx: Math.round(
+        clamp(
+          rawDisplay.islandLowerStringIdx,
+          0,
+          Math.max(0, tuning.stringCount - 2),
+          defaults.display.islandLowerStringIdx,
+        ),
+      ),
+      islandStartFret: Math.round(
+        clamp(
+          rawDisplay.islandStartFret,
+          0,
+          19,
+          defaults.display.islandStartFret,
+        ),
+      ),
+      chunkAnchorFret: Math.round(
+        clamp(
+          rawDisplay.chunkAnchorFret,
+          0,
+          17,
+          defaults.display.chunkAnchorFret,
+        ),
+      ),
     },
     hasDismissedStartTip: Boolean(obj.hasDismissedStartTip),
   };

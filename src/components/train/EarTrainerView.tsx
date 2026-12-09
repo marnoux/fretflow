@@ -3,6 +3,7 @@ import {
   BarChart3,
   BookOpen,
   Compass,
+  Flame,
   Headphones,
   Home,
   Mic,
@@ -26,6 +27,7 @@ import { findPresetById, PATH_PRESETS } from "../../utils/earTrainerPresets";
 import { EarTrainerAudioEngine } from "../../utils/earTrainerAudio";
 import { usePractice } from "../../context/PracticeContext";
 import { ExerciseSessionView } from "./ExerciseSessionView";
+import { OpenADroneSandbox } from "./OpenADroneSandbox";
 import { PresetPickerModal } from "./PresetPickerModal";
 import {
   TrainSettingsModal,
@@ -57,6 +59,16 @@ const MODE_CARDS: readonly {
   hasMastery: boolean;
   icon: typeof Music;
 }[] = [
+  {
+    id: "metal-sandbox",
+    title: "OPEN-A METAL SANDBOX",
+    subtitle: "Distorted Open-A drone, 4 Emotional Buckets & Riff Roulette",
+    accentBg: "bg-amber-500/15",
+    accentText: "text-amber-300",
+    accentBorder: "group-hover:border-amber-400/55",
+    hasMastery: false,
+    icon: Flame,
+  },
   {
     id: "degrees",
     title: "DEGREES",
@@ -155,6 +167,7 @@ export function EarTrainerView({
   useEffect(() => {
     if (!isActive) {
       audioEngine.stopDrone(0.15);
+      audioEngine.stopChugPulse();
       audioEngine.stopActiveNotes();
       onAudioActiveChange?.(false);
     }
@@ -362,6 +375,7 @@ export function EarTrainerView({
       voice: computeFor("voice"),
       pocket: 0,
       freeplay: 0,
+      "metal-sandbox": 0,
     };
   }, [state.levelMastery]);
 
@@ -374,6 +388,30 @@ export function EarTrainerView({
   }, [activeMode, state.activePresetByMode, state.customPresets]);
 
   // --- ACTIVE EXERCISE SCREEN ---
+  if (activeMode === "metal-sandbox") {
+    return (
+      <>
+        <OpenADroneSandbox
+          settings={state.settings}
+          audioEngine={audioEngine}
+          isActive={isActive}
+          onUpdateSettings={handleUpdateSettings}
+          onOpenSettings={() => setIsSettingsModalOpen(true)}
+          onAudioRunningChange={handleAudioRunningChange}
+          onExit={() => setActiveMode(null)}
+        />
+
+        <TrainSettingsModal
+          isOpen={isSettingsModalOpen}
+          settings={state.settings}
+          onUpdateSettings={handleUpdateSettings}
+          onPreviewInstrument={handlePreviewInstrument}
+          onClose={() => setIsSettingsModalOpen(false)}
+        />
+      </>
+    );
+  }
+
   if (activeMode !== null) {
     return (
       <>

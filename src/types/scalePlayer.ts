@@ -59,12 +59,27 @@ export type PlayTimeSignature =
   | "15/8"
   | "21/8";
 
-export type BeatSoundMode = "click" | "groove-4-4" | "groove-6-8" | "groove-7-4";
+export type BeatSoundMode =
+  | "click"
+  | "groove-4-4"
+  | "groove-6-8"
+  | "groove-7-4"
+  | "metal-double-kick"
+  | "metal-breakdown"
+  | "metal-gallop"
+  | "metal-thrash";
 
-export type ChordSoundPreset = "default" | "pad" | "piano" | "guitar";
-export type FretboardSoundPreset = "piano" | "guitar";
+export type ChordSoundPreset = "default" | "pad" | "piano" | "guitar" | "high-gain";
+export type FretboardSoundPreset = "piano" | "guitar" | "high-gain";
 export type FretboardPalette = "classic" | "original" | "ember";
 export type FretCount = 12 | 24;
+
+export type FretboardFocusOverlay =
+  | "none"
+  | "island"
+  | "chunks"
+  | "inlays"
+  | "octaves";
 
 export type StringCount = 4 | 5 | 6 | 7 | 8 | 9;
 
@@ -204,6 +219,16 @@ export interface FretboardDisplaySettings {
   colourByDegree: boolean;
   moneyNotes: boolean;
   showTips: boolean;
+  /** Visually links & mirrors patterns between 7th (low A) and 5th (A) strings in drop tunings */
+  mirrorFifthString: boolean;
+  /** Anti-overload ADHD focus overlay mode */
+  focusOverlay: FretboardFocusOverlay;
+  /** Low-to-high index of lower string in 2-String Island mode (e.g. 0 = 7th+6th, 4 = 3rd+2nd) */
+  islandLowerStringIdx: number;
+  /** Starting fret of the 5-fret window in 2-String Island mode */
+  islandStartFret: number;
+  /** Anchor fret for Chunked 3NPS Position Grouping (e.g. 5 = 5th position) */
+  chunkAnchorFret: number;
 }
 
 export interface ScalePlayerPersistedState {

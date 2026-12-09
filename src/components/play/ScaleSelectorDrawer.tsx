@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, Flame, Search, X } from "lucide-react";
+import { ChevronLeft, Flame, Search, X, Zap } from "lucide-react";
 import type { PitchClass } from "../../types/scalePlayer";
 import {
   FEEL_CATEGORIES,
@@ -8,6 +8,10 @@ import {
   SCALE_BY_ID,
   SCALE_CATEGORIES,
 } from "../../utils/musicTheory";
+import {
+  DROP_A_CORE_SCALES,
+  getSingleStringFretMap,
+} from "../../utils/dropAMetalTheory";
 
 interface ScaleSelectorDrawerProps {
   isOpen: boolean;
@@ -187,7 +191,72 @@ export function ScaleSelectorDrawer({
         <div className="flex-1 overflow-y-auto px-4 py-3.5 space-y-5">
           {tab === "feel" ? (
             <>
-              <p className="text-xs text-zinc-400">What should it sound like?</p>
+              {/* Curated Drop A Metal Core quick-pick section */}
+              <div className="space-y-2 rounded-2xl border border-amber-400/30 bg-amber-500/[0.06] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <Zap
+                      className="h-3.5 w-3.5 text-amber-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+                      Drop A Metal Core
+                    </h3>
+                  </div>
+                  {rootPc !== 9 && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectRoot(9)}
+                      className="rounded-md border border-amber-400/40 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-400/25"
+                    >
+                      Anchor to A
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  {DROP_A_CORE_SCALES.map((meta) => {
+                    const scale = SCALE_BY_ID.get(meta.scaleId);
+                    if (!scale) return null;
+                    const selected = scale.id === scaleId;
+                    const fretMap = getSingleStringFretMap(scale);
+                    return (
+                      <button
+                        key={scale.id}
+                        id={`btn-core-scale-${scale.id}`}
+                        type="button"
+                        onClick={() => {
+                          onSelectScale(scale.id);
+                          onClose();
+                        }}
+                        className={`flex w-full flex-col gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors touch-manipulation ${
+                          selected
+                            ? "border-amber-400/70 bg-amber-400/15 text-amber-100"
+                            : "border-zinc-800/90 bg-zinc-950/80 text-zinc-200 hover:border-amber-400/40 hover:bg-zinc-900"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold">
+                            {scale.name}
+                          </span>
+                          <span className="shrink-0 rounded-md bg-zinc-800/90 px-1.5 py-0.5 text-[10px] font-medium text-amber-300/90">
+                            {meta.genres}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-zinc-400">{meta.vibe}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-1 pt-0.5 font-mono text-[10px] text-zinc-400">
+                          <span>{meta.formula}</span>
+                          <span className="text-zinc-300">
+                            Frets: {fretMap}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <p className="text-xs text-zinc-400">All moods — what should it sound like?</p>
               {FEEL_CATEGORIES.map((group) => (
                 <div key={group.id} className="space-y-2">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef } from "react";
-import { Lock, Unlock } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link2, Lock, Unlock } from "lucide-react";
 import type {
   ChordVoicing,
   DiatonicChord,
@@ -19,6 +19,12 @@ import {
   shouldUseFlats,
   type FretNoteClassification,
 } from "../../utils/musicTheory";
+import {
+  STANDARD_INLAY_FRETS,
+  computeChunkedPosition,
+  computeOctavePaths,
+  getDropMirrorPair,
+} from "../../utils/dropAMetalTheory";
 import { midiToNoteName, midiToNoteWithOctave, midiToPitchClass } from "../../utils/tunings";
 
 interface FretboardProps {
@@ -267,6 +273,11 @@ export function Fretboard({
   onPlayFretNote,
 }: FretboardProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [hoveredCell, setHoveredCell] = useState<{
+    stringIndex: number;
+    fret: number;
+  } | null>(null);
+
   const preferFlats = useMemo(
     () => shouldUseFlats(rootPc, activeScale),
     [rootPc, activeScale],
@@ -277,10 +288,17 @@ export function Fretboard({
     [rootPc, activeScale],
   );
 
+  // Drop-tuning octave mirror pair (7th <-> 5th on 7-string Drop A)
+  const dropMirror = useMemo(() => getDropMirrorPair(tuning), [tuning]);
+  const isMirrorActive = Boolean(display.mirrorFifthString && dropMirror);
+
   // Strings rendered top-to-bottom from HIGHEST pitch to LOWEST pitch (standard TAB layout)
   const displayStrings = useMemo(() => {
+    const count = tuning.midiNotes.length;
     return [...tuning.midiNotes].reverse().map((midi, visualIdx) => ({
       visualIdx,
+      stringIndex: count - 1 - visualIdx, // Low-to-high index matching tuning.midiNotes
+      guitarNumber: visualIdx + 1,
       midi,
       openPc: midiToPitchClass(midi),
       noteName: midiToNoteName(midi, preferFlats),
@@ -288,7 +306,7 @@ export function Fretboard({
       // Gauge scales smoothly from top (thinnest) to bottom (thickest)
       thicknessPx:
         1.1 +
-        (visualIdx / Math.max(1, tuning.midiNotes.length - 1)) *
+        (visualIdx / Math.max(1, count - 1)) *
           (tuning.stringCount >= 7 ? 2.4 : 2.0),
     }));
   }, [preferFlats, tuning.midiNotes, tuning.stringCount]);
@@ -313,7 +331,84 @@ export function Fretboard({
     [activeChord.rootPc, totalFrets, tuning.midiNotes],
   );
 
-  // Auto-scroll horizontally to keep the active chord's position centered when unlocked
+  // Anti-overload overlay derived geometry
+  const focusOverlay = display.focusOverlay;
+  const safeIslandLower = Math.max(
+    0,
+    Math.min(tuning.stringCount - 2, display.islandLowerStringIdx),
+  );
+  const safeIslandStart = Math.max(
+    0,
+    Math.min(Math.max(0, totalFrets - 4), display.islandStartFret),
+  );
+  const safeChunkAnchor = Math.max(
+    0,
+    Math.min(Math.max(0, totalFrets - 5), display.chunkAnchorFret),
+  );
+
+  const chunkedPosition = useMemo(() => {
+    if (focusOverlay !== "chunks") return null;
+    return computeChunkedPosition({
+      rootPc,
+      scale: activeScale,
+      tuning,
+      anchorFret: safeChunkAnchor,
+      maxFrets: totalFrets,
+    });
+  }, [activeScale, focusOverlay, rootPc, safeChunkAnchor, totalFrets, tuning]);
+
+  const octaveData = useMemo(() => {
+    if (focusOverlay !== "octaves") return null;
+    return computeOctavePaths({
+      rootPc,
+      tuning,
+      maxFrets: totalFrets,
+    });
+  }, [focusOverlay, rootPc, totalFrets, tuning]);
+
+  // Helper: check whether (stringIndex, fret) is currently mirrored by hover or audio flash
+  const isMirroredTwin = (stringIndex: number, fret: number): boolean => {
+    if (!isMirrorActive || !dropMirror) return false;
+    const partnerIdx =
+      stringIndex === dropMirror.lowerStringIdx
+        ? dropMirror.upperStringIdx
+        : stringIndex === dropMirror.upperStringIdx
+          ? dropMirror.lowerStringIdx
+          : -1;
+    if (partnerIdx === -1) return false;
+
+    if (
+      hoveredCell &&
+      hoveredCell.stringIndex === partnerIdx &&
+      hoveredCell.fret === fret
+    ) {
+      return true;
+    }
+
+    const partnerMidi = (tuning.midiNotes[partnerIdx] ?? 0) + fret;
+    if (flashedMidi === partnerMidi || hearingMidi === partnerMidi) {
+      return true;
+    }
+    return false;
+  };
+
+  // Auto-scroll horizontally to keep active chord, island, or chunked position centered when unlocked
+  const scrollTargetCenterFret = useMemo(() => {
+    if (focusOverlay === "island") {
+      return Math.max(1, Math.min(totalFrets, safeIslandStart + 2));
+    }
+    if (focusOverlay === "chunks") {
+      return Math.max(1, Math.min(totalFrets, safeChunkAnchor + 2));
+    }
+    return Math.max(1, Math.min(totalFrets, positionBoxStart + 2));
+  }, [
+    focusOverlay,
+    positionBoxStart,
+    safeChunkAnchor,
+    safeIslandStart,
+    totalFrets,
+  ]);
+
   useEffect(() => {
     if (neckLocked) {
       return;
@@ -322,10 +417,9 @@ export function Fretboard({
     if (!el) {
       return;
     }
-    const centerFret = Math.max(1, Math.min(totalFrets, positionBoxStart + 2));
     const fretIdx = display.leftHanded
-      ? totalFrets - centerFret
-      : centerFret - 1;
+      ? totalFrets - scrollTargetCenterFret
+      : scrollTargetCenterFret - 1;
     const actualFretWidth =
       el.scrollWidth > 0 ? el.scrollWidth / totalFrets : minFretWidthPx;
     const targetScrollLeft = Math.max(
@@ -336,7 +430,13 @@ export function Fretboard({
       left: targetScrollLeft,
       behavior: "smooth",
     });
-  }, [display.leftHanded, minFretWidthPx, neckLocked, positionBoxStart, totalFrets]);
+  }, [
+    display.leftHanded,
+    minFretWidthPx,
+    neckLocked,
+    scrollTargetCenterFret,
+    totalFrets,
+  ]);
 
   const palette = PALETTES[display.palette];
 
@@ -462,7 +562,27 @@ export function Fretboard({
       </div>
 
       {/* Open string markers */}
-      <div className="flex flex-col">
+      <div className="relative flex flex-col">
+        {/* Visual vertical rail linking 7th and 5th open strings when 5th String Mirror is active */}
+        {isMirrorActive && dropMirror && (() => {
+          const upperVisual = tuning.stringCount - 1 - dropMirror.upperStringIdx;
+          const lowerVisual = tuning.stringCount - 1 - dropMirror.lowerStringIdx;
+          const topPx = (upperVisual + 0.5) * rowHeightPx;
+          const heightPx = Math.max(0, (lowerVisual - upperVisual) * rowHeightPx);
+          return (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute left-0.5 z-0 flex flex-col items-center justify-center"
+              style={{ top: topPx, height: heightPx }}
+            >
+              <div className="h-full w-[2px] rounded-full bg-amber-400/70" />
+              <span className="absolute -left-0.5 rounded bg-zinc-950 p-0.5 text-amber-400">
+                <Link2 className="h-2.5 w-2.5" />
+              </span>
+            </div>
+          );
+        })()}
+
         {displayStrings.map((str) => {
           const info = classifyFretNote({
             notePc: str.openPc,
@@ -476,7 +596,7 @@ export function Fretboard({
             positionBoxStart,
             preferFlats,
           });
-          const style = info.inScale
+          let style = info.inScale
             ? getMarkerStyle(
                 info,
                 fretboardView,
@@ -485,20 +605,78 @@ export function Fretboard({
                 display.moneyNotes,
               )
             : null;
+
+          const isLinkedString =
+            isMirrorActive &&
+            dropMirror !== null &&
+            (str.stringIndex === dropMirror.lowerStringIdx ||
+              str.stringIndex === dropMirror.upperStringIdx);
+          const mirrorGlow = isMirroredTwin(str.stringIndex, 0);
+
+          // Apply anti-overload overlay styling to open strings
+          if (focusOverlay === "island") {
+            const inIslandString =
+              str.stringIndex === safeIslandLower ||
+              str.stringIndex === safeIslandLower + 1;
+            const inIslandFret = safeIslandStart === 0;
+            if (style && (!inIslandString || !inIslandFret)) {
+              style = { ...style, opacity: 0.16 };
+            }
+          } else if (focusOverlay === "chunks" && chunkedPosition) {
+            const row = chunkedPosition.byString.get(str.stringIndex);
+            const inChunk = Boolean(row && row.frets.includes(0));
+            if (row && inChunk) {
+              style = {
+                borderColor: row.style.color,
+                backgroundColor: row.style.fill,
+                textColor: row.style.text,
+                borderWidth: 2.3,
+                opacity: 1,
+              };
+            } else if (style) {
+              style = { ...style, opacity: 0.16 };
+            }
+          } else if (focusOverlay === "inlays") {
+            if (style) {
+              style = { ...style, opacity: 0.22 };
+            }
+          } else if (focusOverlay === "octaves") {
+            const isScaleRoot = str.openPc === rootPc;
+            if (isScaleRoot) {
+              style = {
+                borderColor: "#4ade80",
+                backgroundColor: "rgba(74, 222, 128, 0.28)",
+                textColor: "#dcfce7",
+                borderWidth: 2.5,
+                opacity: 1,
+              };
+            } else if (style) {
+              style = { ...style, opacity: 0.18 };
+            }
+          }
+
           const isGlowing =
             hearingMidi === str.midi || flashedMidi === str.midi;
 
           return (
             <div
               key={`open-${str.visualIdx}-${str.midi}`}
-              className="flex items-center justify-center"
+              className="relative z-[1] flex items-center justify-center"
               style={{ height: rowHeightPx }}
             >
               <button
                 type="button"
                 onClick={() => onPlayFretNote(str.midi)}
+                onMouseEnter={() =>
+                  setHoveredCell({ stringIndex: str.stringIndex, fret: 0 })
+                }
+                onMouseLeave={() => setHoveredCell(null)}
                 aria-label={`Open string ${str.fullLabel}`}
-                title={`Open string ${str.fullLabel} — click to hear`}
+                title={
+                  isLinkedString
+                    ? `Open string ${str.fullLabel} (Linked Mirror String) — click to hear`
+                    : `Open string ${str.fullLabel} — click to hear`
+                }
                 style={
                   style
                     ? {
@@ -511,7 +689,7 @@ export function Fretboard({
                     : undefined
                 }
                 className={`inline-flex h-7 w-7 items-center justify-center text-[11px] font-bold transition-all touch-manipulation hover:scale-110 active:scale-95 ${
-                  info.inScale
+                  info.inScale || (focusOverlay === "octaves" && str.openPc === rootPc)
                     ? info.isSquare
                       ? "rounded-[6px] border-solid"
                       : "rounded-full border-solid"
@@ -519,7 +697,11 @@ export function Fretboard({
                 } ${
                   isGlowing
                     ? "ring-2 ring-white shadow-[0_0_16px_rgba(255,255,255,0.9)] scale-110"
-                    : ""
+                    : mirrorGlow
+                      ? "ring-2 ring-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
+                      : isLinkedString
+                        ? "ring-1 ring-amber-400/50"
+                        : ""
                 }`}
               >
                 {str.noteName}
@@ -569,18 +751,28 @@ export function Fretboard({
                   const isInlayFret =
                     SINGLE_INLAY_FRETS.has(fret) ||
                     DOUBLE_INLAY_FRETS.has(fret);
+                  const isInlayHighlight =
+                    focusOverlay === "inlays" && isInlayFret;
                   return (
                     <div
                       key={`col-${fret}`}
                       className={`relative h-full border-r border-zinc-800/80 ${
-                        isInlayFret ? "bg-zinc-900/45" : "bg-transparent"
+                        isInlayHighlight
+                          ? "bg-emerald-500/[0.08]"
+                          : isInlayFret
+                            ? "bg-zinc-900/45"
+                            : "bg-transparent"
                       }`}
                     >
                       {/* Center pearl neck inlays */}
                       {display.showNeckInlays &&
                         SINGLE_INLAY_FRETS.has(fret) && (
                           <span
-                            className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full bg-zinc-200/80 shadow-sm"
+                            className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full shadow-sm ${
+                              isInlayHighlight
+                                ? "bg-emerald-300 ring-2 ring-emerald-400/40"
+                                : "bg-zinc-200/80"
+                            }`}
                             style={{ top: singleInlayTopPx }}
                           />
                         )}
@@ -588,11 +780,19 @@ export function Fretboard({
                         DOUBLE_INLAY_FRETS.has(fret) && (
                           <>
                             <span
-                              className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full bg-zinc-200/80 shadow-sm"
+                              className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full shadow-sm ${
+                                isInlayHighlight
+                                  ? "bg-emerald-300 ring-2 ring-emerald-400/40"
+                                  : "bg-zinc-200/80"
+                              }`}
                               style={{ top: doubleInlayTop1Px }}
                             />
                             <span
-                              className="absolute left-1/2 -translate-x-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full bg-zinc-200/80 shadow-sm"
+                              className={`absolute left-1/2 -translate-x-1/2 -translate-y-1/2 h-2.5 w-2.5 rounded-full shadow-sm ${
+                                isInlayHighlight
+                                  ? "bg-emerald-300 ring-2 ring-emerald-400/40"
+                                  : "bg-zinc-200/80"
+                              }`}
                               style={{ top: doubleInlayTop2Px }}
                             />
                           </>
@@ -602,20 +802,163 @@ export function Fretboard({
                 })}
               </div>
 
+              {/* 2-String Island Isolation highlight frame */}
+              {focusOverlay === "island" && (() => {
+                const startGridFret = Math.max(1, safeIslandStart);
+                const endGridFret = Math.min(totalFrets, safeIslandStart + 4);
+                const spanCols = Math.max(1, endGridFret - startGridFret + 1);
+                const leftColIdx = display.leftHanded
+                  ? totalFrets - endGridFret
+                  : startGridFret - 1;
+                const upperVisualIdx =
+                  tuning.stringCount - 1 - (safeIslandLower + 1);
+                return (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute z-[1] rounded-xl border-2 border-teal-400/70 bg-teal-400/[0.07] shadow-[0_0_24px_rgba(45,212,191,0.14)]"
+                    style={{
+                      left: `${(leftColIdx / totalFrets) * 100}%`,
+                      width: `${(spanCols / totalFrets) * 100}%`,
+                      top: upperVisualIdx * rowHeightPx + 2,
+                      height: rowHeightPx * 2 - 4,
+                    }}
+                  />
+                );
+              })()}
+
+              {/* Chunked Position B-String Bump divider */}
+              {focusOverlay === "chunks" &&
+                chunkedPosition &&
+                chunkedPosition.bBumpLowerStringIndices.map((lowerIdx) => {
+                  // Boundary between lowerIdx (G string) and lowerIdx + 1 (B string)
+                  const upperVisualIdx = tuning.stringCount - 1 - (lowerIdx + 1);
+                  const yPx = (upperVisualIdx + 1) * rowHeightPx;
+                  const anchorFretForBadge = Math.max(
+                    1,
+                    Math.min(totalFrets - 2, safeChunkAnchor + 1),
+                  );
+                  const anchorColIdx = display.leftHanded
+                    ? totalFrets - anchorFretForBadge
+                    : anchorFretForBadge - 1;
+                  const badgeLeftPct = Math.max(
+                    2,
+                    Math.min(82, (anchorColIdx / totalFrets) * 100),
+                  );
+                  return (
+                    <div
+                      key={`b-bump-${lowerIdx}`}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-x-0 z-[3]"
+                      style={{ top: yPx }}
+                    >
+                      <div className="w-full border-t border-dashed border-rose-400/75" />
+                      <span
+                        className="absolute -translate-y-1/2 rounded-full border border-rose-400/60 bg-zinc-950/95 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-rose-200 whitespace-nowrap shadow"
+                        style={{ left: `${badgeLeftPct}%` }}
+                      >
+                        B-String Bump (+1 fret)
+                      </span>
+                    </div>
+                  );
+                })}
+
+              {/* Root & Octave Pathfinder SVG geometric shortcuts */}
+              {focusOverlay === "octaves" && octaveData && (
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-[1] h-full w-full overflow-visible"
+                >
+                  {octaveData.segments.map((seg, idx) => {
+                    // Skip nut-to-nut (0 -> 0) since nut column shows mirror link directly
+                    if (seg.fromFret === 0 && seg.toFret === 0) {
+                      return null;
+                    }
+                    const fretToXPct = (fret: number) => {
+                      if (fret === 0) {
+                        return display.leftHanded ? 100 : 0;
+                      }
+                      const colIdx = display.leftHanded
+                        ? totalFrets - fret
+                        : fret - 1;
+                      return ((colIdx + 0.5) / totalFrets) * 100;
+                    };
+                    const strToYPx = (sIdx: number) =>
+                      (tuning.stringCount - 1 - sIdx + 0.5) * rowHeightPx;
+
+                    const x1Pct = fretToXPct(seg.fromFret);
+                    const y1 = strToYPx(seg.fromStringIdx);
+                    const x2Pct = fretToXPct(seg.toFret);
+                    const y2 = strToYPx(seg.toStringIdx);
+                    const midXPct = (x1Pct + x2Pct) / 2;
+                    const midY = (y1 + y2) / 2;
+
+                    const stroke =
+                      seg.kind === "drop-mirror"
+                        ? "#fbbf24"
+                        : seg.kind === "b-bump"
+                          ? "#38bdf8"
+                          : "#34d399";
+
+                    return (
+                      <g key={`oct-${idx}`} opacity={0.82}>
+                        <line
+                          x1={`${x1Pct}%`}
+                          y1={y1}
+                          x2={`${x2Pct}%`}
+                          y2={y2}
+                          stroke={stroke}
+                          strokeWidth={seg.kind === "drop-mirror" ? 2.2 : 1.7}
+                          strokeDasharray={
+                            seg.kind === "drop-mirror" ? "4 3" : "5 3"
+                          }
+                        />
+                        <text
+                          x={`${midXPct}%`}
+                          y={midY - 3}
+                          textAnchor="middle"
+                          fill={stroke}
+                          fontSize="9"
+                          fontWeight="700"
+                          fontFamily="ui-monospace, SFMono-Regular, monospace"
+                        >
+                          {seg.shortLabel}
+                        </text>
+                      </g>
+                    );
+                  })}
+                </svg>
+              )}
+
               {/* Horizontal string lines */}
               <div className="pointer-events-none absolute inset-0 flex flex-col">
-                {displayStrings.map((str) => (
-                  <div
-                    key={`line-${str.visualIdx}`}
-                    className="flex items-center"
-                    style={{ height: rowHeightPx }}
-                  >
+                {displayStrings.map((str) => {
+                  const isLinkedStr =
+                    isMirrorActive &&
+                    dropMirror !== null &&
+                    (str.stringIndex === dropMirror.lowerStringIdx ||
+                      str.stringIndex === dropMirror.upperStringIdx);
+                  const isDimmedByIsland =
+                    focusOverlay === "island" &&
+                    str.stringIndex !== safeIslandLower &&
+                    str.stringIndex !== safeIslandLower + 1;
+                  return (
                     <div
-                      className="w-full bg-zinc-700/75"
-                      style={{ height: `${str.thicknessPx}px` }}
-                    />
-                  </div>
-                ))}
+                      key={`line-${str.visualIdx}`}
+                      className="flex items-center"
+                      style={{ height: rowHeightPx }}
+                    >
+                      <div
+                        className={`w-full transition-colors ${
+                          isLinkedStr ? "bg-amber-400/55" : "bg-zinc-700/75"
+                        }`}
+                        style={{
+                          height: `${str.thicknessPx}px`,
+                          opacity: isDimmedByIsland ? 0.25 : 1,
+                        }}
+                      />
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Interactive Fret x String Note Grid */}
@@ -652,38 +995,56 @@ export function Fretboard({
                         midiToPitchClass(hearingMidi) === notePc &&
                         fret >= positionBoxStart - 1 &&
                         fret <= positionBoxStart + 6;
+                      const mirrorGlow = isMirroredTwin(str.stringIndex, fret);
                       const isGlowing = isExactGlowing || isHearingPcGlow;
 
-                      const labelText =
-                        labelMode === "degrees"
-                          ? info.degreeLabel
-                          : labelMode === "names"
-                            ? info.noteName
-                            : labelMode === "frets"
-                              ? String(fret)
-                              : "";
-
+                      // Inlay Dot Overlay: show crisp skip marker on out-of-scale inlay frets
                       if (!info.inScale) {
+                        const showInlaySkip =
+                          focusOverlay === "inlays" &&
+                          STANDARD_INLAY_FRETS.has(fret);
                         return (
                           <button
                             key={`cell-${str.visualIdx}-${fret}`}
                             type="button"
                             onClick={() => onPlayFretNote(midi)}
+                            onMouseEnter={() =>
+                              setHoveredCell({
+                                stringIndex: str.stringIndex,
+                                fret,
+                              })
+                            }
+                            onMouseLeave={() => setHoveredCell(null)}
                             aria-label={`${midiToNoteWithOctave(midi, preferFlats)}, fret ${fret}`}
                             className="group flex h-full w-full items-center justify-center focus:outline-none touch-manipulation"
                           >
-                            <span
-                              className={`h-2.5 w-2.5 rounded-full transition-all ${
-                                isExactGlowing
-                                  ? "bg-white ring-2 ring-white shadow-[0_0_14px_rgba(255,255,255,0.9)] scale-150"
-                                  : "bg-transparent group-hover:bg-zinc-600/50"
-                              }`}
-                            />
+                            {showInlaySkip ? (
+                              <span
+                                title={`Skip fret ${fret} (${midiToNoteName(midi, preferFlats)} — outside scale)`}
+                                className={`inline-flex h-5 w-5 items-center justify-center rounded-full border border-zinc-800/90 bg-zinc-950/90 text-[10px] font-bold text-zinc-600 transition-all ${
+                                  isExactGlowing
+                                    ? "border-white text-white scale-125"
+                                    : "group-hover:border-zinc-600 group-hover:text-zinc-400"
+                                }`}
+                              >
+                                ×
+                              </span>
+                            ) : (
+                              <span
+                                className={`h-2.5 w-2.5 rounded-full transition-all ${
+                                  isExactGlowing
+                                    ? "bg-white ring-2 ring-white shadow-[0_0_14px_rgba(255,255,255,0.9)] scale-150"
+                                    : mirrorGlow
+                                      ? "bg-amber-400 ring-2 ring-amber-400/70 scale-125"
+                                      : "bg-transparent group-hover:bg-zinc-600/50"
+                                }`}
+                              />
+                            )}
                           </button>
                         );
                       }
 
-                      const markerStyle = getMarkerStyle(
+                      let markerStyle = getMarkerStyle(
                         info,
                         fretboardView,
                         palette,
@@ -691,11 +1052,129 @@ export function Fretboard({
                         display.moneyNotes,
                       );
 
+                      let overrideLabelText: string | null = null;
+                      let shapeClass = info.isSquare
+                        ? "rounded-[7px]"
+                        : "rounded-full";
+
+                      // Apply active Anti-Overload Focus Overlay transformations
+                      if (focusOverlay === "island") {
+                        const inIslandString =
+                          str.stringIndex === safeIslandLower ||
+                          str.stringIndex === safeIslandLower + 1;
+                        const inIslandFret =
+                          fret >= safeIslandStart &&
+                          fret <= safeIslandStart + 4;
+                        if (!inIslandString || !inIslandFret) {
+                          markerStyle = {
+                            ...markerStyle,
+                            opacity: 0.14,
+                          };
+                        } else if (notePc === rootPc) {
+                          markerStyle = {
+                            ...markerStyle,
+                            borderColor: "#2dd4bf",
+                            backgroundColor: "rgba(45, 212, 191, 0.25)",
+                            textColor: "#ccfbf1",
+                            borderWidth: 2.5,
+                            opacity: 1,
+                          };
+                        }
+                      } else if (focusOverlay === "chunks" && chunkedPosition) {
+                        const row = chunkedPosition.byString.get(
+                          str.stringIndex,
+                        );
+                        const inChunk = Boolean(row && row.frets.includes(fret));
+                        if (row && inChunk) {
+                          const isScaleRoot = notePc === rootPc;
+                          markerStyle = {
+                            borderColor: row.style.color,
+                            backgroundColor: isScaleRoot
+                              ? row.style.color
+                              : row.style.fill,
+                            textColor: isScaleRoot ? "#09090b" : row.style.text,
+                            borderWidth: isScaleRoot ? 2.5 : 2.2,
+                            opacity: 1,
+                          };
+                          shapeClass = isScaleRoot
+                            ? "rounded-[7px]"
+                            : "rounded-full";
+                          if (labelMode === "off") {
+                            overrideLabelText = String(fret);
+                          }
+                        } else {
+                          markerStyle = {
+                            ...markerStyle,
+                            opacity: 0.16,
+                          };
+                        }
+                      } else if (focusOverlay === "inlays") {
+                        const onInlay = STANDARD_INLAY_FRETS.has(fret);
+                        if (onInlay) {
+                          const isScaleRoot = notePc === rootPc;
+                          markerStyle = {
+                            borderColor: isScaleRoot ? "#fbbf24" : "#34d399",
+                            backgroundColor: isScaleRoot
+                              ? "rgba(251, 191, 36, 0.26)"
+                              : "rgba(52, 211, 153, 0.22)",
+                            textColor: isScaleRoot ? "#fef3c7" : "#d1fae5",
+                            borderWidth: 2.4,
+                            opacity: 1,
+                          };
+                          if (labelMode === "off") {
+                            overrideLabelText = info.noteName;
+                          }
+                        } else {
+                          markerStyle = {
+                            ...markerStyle,
+                            opacity: 0.16,
+                          };
+                        }
+                      } else if (focusOverlay === "octaves") {
+                        const isScaleRoot = notePc === rootPc;
+                        if (isScaleRoot) {
+                          markerStyle = {
+                            borderColor: "#4ade80",
+                            backgroundColor: "rgba(74, 222, 128, 0.28)",
+                            textColor: "#dcfce7",
+                            borderWidth: 2.6,
+                            opacity: 1,
+                          };
+                          shapeClass = "rounded-[7px]";
+                          if (labelMode === "off") {
+                            overrideLabelText = String(fret);
+                          }
+                        } else {
+                          markerStyle = {
+                            ...markerStyle,
+                            opacity: 0.2,
+                          };
+                        }
+                      }
+
+                      const labelText =
+                        overrideLabelText !== null
+                          ? overrideLabelText
+                          : labelMode === "degrees"
+                            ? info.degreeLabel
+                            : labelMode === "names"
+                              ? info.noteName
+                              : labelMode === "frets"
+                                ? String(fret)
+                                : "";
+
                       return (
                         <button
                           key={`cell-${str.visualIdx}-${fret}`}
                           type="button"
                           onClick={() => onPlayFretNote(midi)}
+                          onMouseEnter={() =>
+                            setHoveredCell({
+                              stringIndex: str.stringIndex,
+                              fret,
+                            })
+                          }
+                          onMouseLeave={() => setHoveredCell(null)}
                           aria-label={`${midiToNoteWithOctave(midi, preferFlats)}, degree ${info.degreeLabel}, fret ${fret}`}
                           title={`${midiToNoteWithOctave(midi, preferFlats)} · ${info.degreeLabel} · fret ${fret}`}
                           className="group flex h-full w-full items-center justify-center focus:outline-none touch-manipulation"
@@ -706,24 +1185,34 @@ export function Fretboard({
                               height: markerSizePx,
                               borderColor: isGlowing
                                 ? "#ffffff"
-                                : markerStyle.borderColor,
+                                : mirrorGlow
+                                  ? "#fbbf24"
+                                  : markerStyle.borderColor,
                               backgroundColor: isGlowing
                                 ? "rgba(255,255,255,0.22)"
-                                : markerStyle.backgroundColor,
-                              borderWidth: isGlowing
-                                ? 2.5
-                                : markerStyle.borderWidth,
+                                : mirrorGlow
+                                  ? "rgba(251, 191, 36, 0.28)"
+                                  : markerStyle.backgroundColor,
+                              borderWidth:
+                                isGlowing || mirrorGlow
+                                  ? 2.5
+                                  : markerStyle.borderWidth,
                               color: isGlowing
                                 ? "#ffffff"
-                                : markerStyle.textColor,
-                              opacity: isGlowing ? 1 : markerStyle.opacity,
+                                : mirrorGlow
+                                  ? "#fef3c7"
+                                  : markerStyle.textColor,
+                              opacity:
+                                isGlowing || mirrorGlow
+                                  ? 1
+                                  : markerStyle.opacity,
                             }}
-                            className={`inline-flex items-center justify-center border-solid text-[11px] font-bold leading-none transition-transform duration-150 group-hover:scale-110 group-active:scale-95 ${
-                              info.isSquare ? "rounded-[7px]" : "rounded-full"
-                            } ${
+                            className={`inline-flex items-center justify-center border-solid text-[11px] font-bold leading-none transition-transform duration-150 group-hover:scale-110 group-active:scale-95 ${shapeClass} ${
                               isGlowing
                                 ? "ring-2 ring-white/80 shadow-[0_0_16px_rgba(255,255,255,0.85)] scale-110"
-                                : ""
+                                : mirrorGlow
+                                  ? "ring-2 ring-amber-400/80 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
+                                  : ""
                             }`}
                           >
                             {labelText}

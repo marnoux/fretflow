@@ -5,6 +5,7 @@ import type {
   DiatonicChord,
   PlayTimeSignature,
 } from "../../types/scalePlayer";
+import { METAL_GROOVES, isMetalGrooveId } from "../../utils/metalGrooves";
 import type { ResolvedProgressionSlot } from "../../hooks/useScalePlayerAudio";
 
 interface ChordDeckProps {
@@ -153,8 +154,17 @@ export function ChordDeck({
             {bpm} BPM
           </span>
           {beatSound !== "click" && (
-            <span className="text-[9px] font-semibold uppercase tracking-wider text-emerald-400">
-              Groove
+            <span
+              className={`text-[9px] font-semibold uppercase tracking-wider ${
+                isMetalGrooveId(beatSound)
+                  ? "text-amber-300"
+                  : "text-emerald-400"
+              }`}
+            >
+              {isMetalGrooveId(beatSound)
+                ? (METAL_GROOVES.find((g) => g.id === beatSound)?.shortLabel ??
+                  "Metal")
+                : "Groove"}
             </span>
           )}
         </button>

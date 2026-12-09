@@ -34,6 +34,10 @@ import type {
 import { EarTrainerAudioEngine } from "../../utils/earTrainerAudio";
 import { PATH_PRESETS } from "../../utils/earTrainerPresets";
 import {
+  METAL_BUCKET_BY_ID,
+  getMetalIntervalBySemitone,
+} from "../../utils/metalEarBuckets";
+import {
   EAR_TRAINER_KEYS,
   KEYBOARD_TO_DEGREE,
   SCALE_DEGREES_BY_SEMITONE,
@@ -59,6 +63,7 @@ const MODE_LABELS: Record<EarTrainerMode, string> = {
   voice: "Voice",
   pocket: "Pocket Mode",
   freeplay: "Free Play",
+  "metal-sandbox": "Open-A Sandbox",
 };
 
 interface SessionDegreeSummary {
@@ -67,7 +72,7 @@ interface SessionDegreeSummary {
 }
 
 interface CompletedSummary {
-  mode: Exclude<EarTrainerMode, "freeplay">;
+  mode: Exclude<EarTrainerMode, "freeplay" | "metal-sandbox">;
   presetId: string;
   presetName: string;
   correct: number;
@@ -79,7 +84,7 @@ interface CompletedSummary {
 }
 
 export interface ExerciseSessionViewProps {
-  mode: EarTrainerMode;
+  mode: Exclude<EarTrainerMode, "metal-sandbox">;
   preset: EarTrainerPreset;
   settings: EarTrainerSettings;
   audioEngine: EarTrainerAudioEngine;
@@ -1780,21 +1785,37 @@ export function ExerciseSessionView({
                 )}
               </div>
 
-              {settings.showFeelingHints && (
-                <p className="text-xs text-zinc-400">
-                  <span
-                    className="font-medium"
-                    style={{ color: targetMeta.color }}
-                  >
-                    {targetMeta.feelings.slice(0, 3).join(" · ")}
-                  </span>
-                  {resolvingDegree !== null && (
-                    <span className="ml-2 text-zinc-500">
-                      (resolving {SCALE_DEGREES_BY_SEMITONE[resolvingDegree].label})
-                    </span>
-                  )}
-                </p>
-              )}
+              {settings.showFeelingHints && (() => {
+                const metalInfo = getMetalIntervalBySemitone(degreePrompt.semitone);
+                const metalBucket = METAL_BUCKET_BY_ID[metalInfo.bucketId];
+                return (
+                  <div className="space-y-1">
+                    <p className="text-xs text-zinc-400">
+                      <span
+                        className="font-medium"
+                        style={{ color: targetMeta.color }}
+                      >
+                        {targetMeta.feelings.slice(0, 3).join(" · ")}
+                      </span>
+                      {resolvingDegree !== null && (
+                        <span className="ml-2 text-zinc-500">
+                          (resolving {SCALE_DEGREES_BY_SEMITONE[resolvingDegree].label})
+                        </span>
+                      )}
+                    </p>
+                    <p className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-zinc-400">
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${metalBucket.badgeClass}`}
+                      >
+                        {metalBucket.shortName} · Fret {metalInfo.fret}
+                      </span>
+                      <span className="text-zinc-500">
+                        {metalInfo.songRefs.join(" / ")}
+                      </span>
+                    </p>
+                  </div>
+                );
+              })()}
             </div>
           ) : (
             <div className="space-y-1">
@@ -2108,6 +2129,22 @@ export function ExerciseSessionView({
               ))}
             </div>
             <p className="max-w-md text-xs text-zinc-400">{activeMeta.summary}</p>
+            {(() => {
+              const metalInfo = getMetalIntervalBySemitone(lastFreeDegree);
+              const metalBucket = METAL_BUCKET_BY_ID[metalInfo.bucketId];
+              return (
+                <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5 text-[11px]">
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${metalBucket.badgeClass}`}
+                  >
+                    {metalBucket.name} · Fret {metalInfo.fret}
+                  </span>
+                  <span className="text-zinc-400">
+                    {metalInfo.songRefs.join(" / ")}
+                  </span>
+                </div>
+              );
+            })()}
           </>
         ) : (
           <p className="text-sm text-zinc-400">

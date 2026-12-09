@@ -1,0 +1,439 @@
+import {
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Grid2x2,
+  Layers,
+  Link2,
+  Sparkles,
+} from "lucide-react";
+import type {
+  FretboardDisplaySettings,
+  FretboardFocusOverlay,
+  PitchClass,
+  ScaleDefinition,
+  TuningConfig,
+} from "../../types/scalePlayer";
+import {
+  DROP_A_CORE_BY_ID,
+  computeChunkedPosition,
+  computeInlayAlignmentSummaries,
+  computeOctavePaths,
+  getDropMirrorPair,
+  getSingleStringFretMap,
+} from "../../utils/dropAMetalTheory";
+import { formatRootName } from "../../utils/musicTheory";
+import { midiToNoteName } from "../../utils/tunings";
+
+interface FretboardFocusBarProps {
+  rootPc: PitchClass;
+  activeScale: ScaleDefinition;
+  tuning: TuningConfig;
+  display: FretboardDisplaySettings;
+  onUpdateDisplay: (partial: Partial<FretboardDisplaySettings>) => void;
+}
+
+const FOCUS_MODES: readonly {
+  id: FretboardFocusOverlay;
+  label: string;
+  shortLabel: string;
+  icon: typeof Layers;
+  title: string;
+}[] = [
+  {
+    id: "none",
+    label: "Full",
+    shortLabel: "Full",
+    icon: Layers,
+    title: "Show full fretboard using Safe / All mode",
+  },
+  {
+    id: "island",
+    label: "2-Str Island",
+    shortLabel: "Island",
+    icon: Grid2x2,
+    title: "Dim all strings except 2 adjacent strings in a 5-fret window",
+  },
+  {
+    id: "chunks",
+    label: "3NPS Chunks",
+    shortLabel: "Chunks",
+    icon: Sparkles,
+    title: "Color-code one-spot finger shapes & highlight the B-string bump",
+  },
+  {
+    id: "inlays",
+    label: "Inlay Dots",
+    shortLabel: "Inlays",
+    icon: Layers,
+    title: "Align scale notes against physical neck inlay dots (3, 5, 7, 9, 12)",
+  },
+  {
+    id: "octaves",
+    label: "Octaves",
+    shortLabel: "Octaves",
+    icon: Compass,
+    title: "Highlight all scale root anchors + geometric octave shortcuts",
+  },
+];
+
+const QUICK_FRET_ANCHORS = [0, 3, 5, 7, 10, 12] as const;
+
+export function FretboardFocusBar({
+  rootPc,
+  activeScale,
+  tuning,
+  display,
+  onUpdateDisplay,
+}: FretboardFocusBarProps) {
+  const dropMirror = getDropMirrorPair(tuning);
+  const coreMeta = DROP_A_CORE_BY_ID.get(activeScale.id);
+  const rootName = formatRootName(rootPc, activeScale);
+  const maxStartFret = Math.max(0, display.fretCount - 4);
+  const safeIslandLower = Math.max(
+    0,
+    Math.min(tuning.stringCount - 2, display.islandLowerStringIdx),
+  );
+  const safeIslandStart = Math.max(
+    0,
+    Math.min(maxStartFret, display.islandStartFret),
+  );
+  const safeChunkAnchor = Math.max(
+    0,
+    Math.min(Math.max(0, display.fretCount - 5), display.chunkAnchorFret),
+  );
+
+  // Adjacent string pairs ordered low-to-high (e.g., 7-6, 6-5, 5-4, 4-3, 3-2, 2-1)
+  const stringPairs = Array.from(
+    { length: Math.max(1, tuning.stringCount - 1) },
+    (_, lowerIdx) => {
+      const lowerNum = tuning.stringCount - lowerIdx;
+      const upperNum = tuning.stringCount - (lowerIdx + 1);
+      const lowerName = midiToNoteName(tuning.midiNotes[lowerIdx] ?? 40);
+      const upperName = midiToNoteName(tuning.midiNotes[lowerIdx + 1] ?? 45);
+      return {
+        lowerIdx,
+        label: `${lowerNum}–${upperNum}`,
+        tooltip: `Strings ${lowerNum} (${lowerName}) & ${upperNum} (${upperName})`,
+      };
+    },
+  );
+
+  const chunkSummary =
+    display.focusOverlay === "chunks"
+      ? computeChunkedPosition({
+          rootPc,
+          scale: activeScale,
+          tuning,
+          anchorFret: safeChunkAnchor,
+          maxFrets: display.fretCount,
+        })
+      : null;
+
+  const inlaySummaries =
+    display.focusOverlay === "inlays"
+      ? computeInlayAlignmentSummaries({
+          rootPc,
+          scale: activeScale,
+          tuning,
+        })
+      : null;
+
+  const octaveData =
+    display.focusOverlay === "octaves"
+      ? computeOctavePaths({
+          rootPc,
+          tuning,
+          maxFrets: display.fretCount,
+        })
+      : null;
+
+  return (
+    <div className="space-y-2">
+      {/* Primary compact strip: 5th-String Mirror + Anti-Overload Focus Modes */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-zinc-800/80 bg-zinc-900/60 px-2.5 py-2">
+        {/* Left: 5th-String Mirror toggle + Core Scale fret strip hint */}
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <button
+            id="btn-mirror-fifth-string"
+            type="button"
+            disabled={!dropMirror}
+            onClick={() =>
+              onUpdateDisplay({ mirrorFifthString: !display.mirrorFifthString })
+            }
+            aria-pressed={Boolean(dropMirror && display.mirrorFifthString)}
+            title={
+              dropMirror
+                ? `Mirror patterns between String ${dropMirror.lowerGuitarNumber} (Low ${dropMirror.noteName}) and String ${dropMirror.upperGuitarNumber} (${dropMirror.noteName})`
+                : "Switch to a Drop tuning (like 7-str Drop A) to link octave mirror strings"
+            }
+            className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors touch-manipulation ${
+              !dropMirror
+                ? "cursor-not-allowed border-zinc-800/60 bg-zinc-950/40 text-zinc-600"
+                : display.mirrorFifthString
+                  ? "border-amber-400/70 bg-amber-400/15 text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.14)]"
+                  : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-amber-400/40 hover:text-amber-200"
+            }`}
+          >
+            <Link2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {dropMirror
+                ? `${dropMirror.upperGuitarNumber}th Mirror (${dropMirror.lowerGuitarNumber}↔${dropMirror.upperGuitarNumber})`
+                : "5th Mirror"}
+            </span>
+          </button>
+
+          {coreMeta && display.focusOverlay === "none" && (
+            <span className="hidden xl:inline-flex items-center gap-1.5 rounded-lg bg-zinc-950/80 border border-zinc-800/80 px-2.5 py-1 font-mono text-[11px] text-zinc-400">
+              <span className="text-amber-300/90 font-sans font-medium">
+                {rootName} string:
+              </span>
+              <span className="text-zinc-200">
+                {getSingleStringFretMap(activeScale)}
+              </span>
+            </span>
+          )}
+        </div>
+
+        {/* Right: Anti-Overload Focus Mode segmented bar */}
+        <div
+          role="group"
+          aria-label="Anti-overload fretboard focus modes"
+          className="flex flex-wrap items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-950/90 p-0.5"
+        >
+          {FOCUS_MODES.map((m) => {
+            const Icon = m.icon;
+            const active = display.focusOverlay === m.id;
+            return (
+              <button
+                key={m.id}
+                id={`btn-focus-${m.id}`}
+                type="button"
+                title={m.title}
+                aria-pressed={active}
+                onClick={() => onUpdateDisplay({ focusOverlay: m.id })}
+                className={`inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11px] font-semibold transition-colors touch-manipulation ${
+                  active
+                    ? m.id === "none"
+                      ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                      : "bg-teal-400/20 text-teal-200 ring-1 ring-teal-400/50"
+                    : "text-zinc-400 hover:text-zinc-100"
+                }`}
+              >
+                {m.id !== "none" && (
+                  <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                )}
+                <span className="hidden sm:inline">{m.label}</span>
+                <span className="sm:hidden">{m.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Contextual sub-bar for 2-String Island Isolation */}
+      {display.focusOverlay === "island" && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-400/30 bg-teal-500/[0.06] px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-300">
+              Strings:
+            </span>
+            {stringPairs.map((pair) => {
+              const active = pair.lowerIdx === safeIslandLower;
+              return (
+                <button
+                  key={pair.lowerIdx}
+                  type="button"
+                  title={pair.tooltip}
+                  aria-pressed={active}
+                  onClick={() =>
+                    onUpdateDisplay({ islandLowerStringIdx: pair.lowerIdx })
+                  }
+                  className={`h-7 rounded-lg border px-2 font-mono text-[11px] font-semibold transition-colors touch-manipulation ${
+                    active
+                      ? "border-teal-400/70 bg-teal-400/20 text-teal-100"
+                      : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                  }`}
+                >
+                  {pair.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              5-Fret Window:
+            </span>
+            <button
+              type="button"
+              aria-label="Slide 2-string island down 1 fret"
+              disabled={safeIslandStart <= 0}
+              onClick={() =>
+                onUpdateDisplay({
+                  islandStartFret: Math.max(0, safeIslandStart - 1),
+                })
+              }
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 disabled:opacity-35"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <span className="min-w-[4.5rem] text-center font-mono text-xs font-bold text-teal-200 tabular-nums">
+              Frets {safeIslandStart}–{safeIslandStart + 4}
+            </span>
+            <button
+              type="button"
+              aria-label="Slide 2-string island up 1 fret"
+              disabled={safeIslandStart >= maxStartFret}
+              onClick={() =>
+                onUpdateDisplay({
+                  islandStartFret: Math.min(maxStartFret, safeIslandStart + 1),
+                })
+              }
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 disabled:opacity-35"
+            >
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <div className="hidden md:flex items-center gap-1 pl-1">
+              {QUICK_FRET_ANCHORS.filter((f) => f <= maxStartFret).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => onUpdateDisplay({ islandStartFret: f })}
+                  className={`h-6 rounded-md px-1.5 font-mono text-[10px] font-semibold ${
+                    safeIslandStart === f
+                      ? "bg-teal-400/25 text-teal-200"
+                      : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {f}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Contextual sub-bar for Chunked 3NPS Position Grouping */}
+      {display.focusOverlay === "chunks" && chunkSummary && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/30 bg-amber-500/[0.06] px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+              Position:
+            </span>
+            {QUICK_FRET_ANCHORS.filter(
+              (f) => f <= Math.max(0, display.fretCount - 5),
+            ).map((f) => {
+              const active = safeChunkAnchor === f;
+              return (
+                <button
+                  key={f}
+                  type="button"
+                  onClick={() => onUpdateDisplay({ chunkAnchorFret: f })}
+                  aria-pressed={active}
+                  className={`h-7 rounded-lg border px-2 font-mono text-[11px] font-semibold transition-colors touch-manipulation ${
+                    active
+                      ? "border-amber-400/70 bg-amber-400/20 text-amber-100"
+                      : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                  }`}
+                >
+                  {f === 0 ? "Open" : `Pos ${f}`}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {chunkSummary.legend.map((group) => (
+              <span
+                key={group.signature}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium ${group.style.badgeClass}`}
+              >
+                <span className="font-mono font-bold">
+                  Str {group.guitarNumbers.join("·")}
+                </span>
+                <span className="opacity-80">
+                  {group.exampleFrets} ({group.style.fingerLabel})
+                </span>
+              </span>
+            ))}
+            {chunkSummary.bBumpLowerStringIndices.length > 0 && (
+              <span className="inline-flex items-center rounded-lg border border-rose-400/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-200">
+                B-string bump (+1 fret)
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Contextual sub-bar for Inlay Dot Alignment Overlay */}
+      {display.focusOverlay === "inlays" && inlaySummaries && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/[0.06] px-3 py-2 text-xs">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+            Inlay Landmarks (3·5·7·9·12):
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {inlaySummaries.map((row) => (
+              <div
+                key={row.guitarNumber}
+                className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950/90 px-2.5 py-1 text-[11px]"
+              >
+                <span className="font-semibold text-zinc-200">
+                  Str {row.guitarNumber} ({row.openNoteName}):
+                </span>
+                <span className="font-mono text-emerald-300">
+                  ✓ {row.hitFrets.map((h) => h.fret).join(", ") || "—"}
+                </span>
+                {row.skipFrets.length > 0 && (
+                  <span className="font-mono text-zinc-500">
+                    · skip {row.skipFrets.map((s) => s.fret).join(", ")}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Contextual sub-bar for Root & Octave Pathfinder */}
+      {display.focusOverlay === "octaves" && octaveData && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-400/30 bg-sky-500/[0.06] px-3 py-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+              {rootName} Anchors:
+            </span>
+            {tuning.midiNotes.map((_, sIdx) => {
+              const gNum = tuning.stringCount - sIdx;
+              const frets = octaveData.anchorsByString.get(sIdx) ?? [];
+              return (
+                <span
+                  key={sIdx}
+                  className="rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 font-mono text-[10px] text-zinc-300"
+                >
+                  <span className="text-zinc-500">{gNum}:</span>{" "}
+                  <span className="text-emerald-300 font-semibold">
+                    {frets.join("/") || "—"}
+                  </span>
+                </span>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+            {dropMirror && (
+              <span className="rounded-md border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-amber-200">
+                +2 str, +0 fr (Drop)
+              </span>
+            )}
+            <span className="rounded-md border border-emerald-400/40 bg-emerald-400/15 px-1.5 py-0.5 text-emerald-200">
+              +2 str, +2 fr
+            </span>
+            <span className="rounded-md border border-sky-400/40 bg-sky-400/15 px-1.5 py-0.5 text-sky-200">
+              +2 str, +3 fr (B-bump)
+            </span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

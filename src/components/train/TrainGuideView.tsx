@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Radio, Sparkles, Volume2 } from "lucide-react";
+import { Flame, Music2, Radio, Sparkles, Volume2 } from "lucide-react";
 import type {
   EarTrainerSettings,
   ScaleDegreeSemitone,
@@ -12,6 +12,10 @@ import {
   getKeyMeta,
   getNoteNameForDegree,
 } from "../../utils/earTrainerTheory";
+import {
+  METAL_BUCKETS,
+  METAL_INTERVAL_BY_FRET,
+} from "../../utils/metalEarBuckets";
 import { SonofieldCircle } from "./SonofieldCircle";
 import { DegreePill } from "./DegreePill";
 
@@ -28,10 +32,14 @@ export function TrainGuideView({
   isActive,
   onAudioRunningChange,
 }: TrainGuideViewProps) {
+  const [guideTab, setGuideTab] = useState<"metal-buckets" | "sonofield">(
+    "metal-buckets",
+  );
   const [droneOn, setDroneOn] = useState(false);
   const [selectedDegree, setSelectedDegree] = useState<ScaleDegreeSemitone>(4); // Start on warm 3
   const [playingDegree, setPlayingDegree] =
     useState<ScaleDegreeSemitone | null>(null);
+  const [playingMetalFret, setPlayingMetalFret] = useState<number | null>(null);
 
   const rootPc = settings.fixedRootPc;
   const keyMeta = getKeyMeta(rootPc);
@@ -43,17 +51,37 @@ export function TrainGuideView({
       onAudioRunningChange(false);
       return;
     }
-    audioEngine.startDrone(rootPc, settings.droneMode, settings.tuning);
+    const modeToUse =
+      guideTab === "metal-buckets" ? "distorted-a" : settings.droneMode;
+    audioEngine.startDrone(rootPc, modeToUse, settings.tuning);
     onAudioRunningChange(true);
   }, [
     audioEngine,
     droneOn,
+    guideTab,
     isActive,
     onAudioRunningChange,
     rootPc,
     settings.droneMode,
     settings.tuning,
   ]);
+
+  const auditionMetalFret = (fret: number) => {
+    audioEngine.unlock();
+    if (!droneOn) {
+      setDroneOn(true);
+      audioEngine.startDrone(rootPc, "distorted-a", settings.tuning);
+    }
+    setPlayingMetalFret(fret);
+    audioEngine.playMetalFretNote(rootPc, fret, {
+      register: "mid-5th",
+      duration: 1.5,
+      stopPrevious: true,
+    });
+    window.setTimeout(() => {
+      setPlayingMetalFret((curr) => (curr === fret ? null : curr));
+    }, 750);
+  };
 
   useEffect(() => {
     return () => {
@@ -98,7 +126,173 @@ export function TrainGuideView({
 
   return (
     <div className="space-y-6">
-      {/* The 3 Core Concepts */}
+      {/* Guide Mode Switcher: Metal Emotional Buckets vs Sonofield Feeling Tour */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="group"
+          aria-label="Guide view mode"
+          className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-1"
+        >
+          <button
+            id="btn-guide-metal-buckets"
+            type="button"
+            onClick={() => setGuideTab("metal-buckets")}
+            aria-pressed={guideTab === "metal-buckets"}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+              guideTab === "metal-buckets"
+                ? "bg-amber-400/20 text-amber-200"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+            Metal Emotional Buckets
+          </button>
+          <button
+            id="btn-guide-sonofield"
+            type="button"
+            onClick={() => setGuideTab("sonofield")}
+            aria-pressed={guideTab === "sonofield"}
+            className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
+              guideTab === "sonofield"
+                ? "bg-indigo-500/20 text-indigo-200"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            12-Degree Circle Tour
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setDroneOn((d) => !d)}
+          className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-3 text-xs font-medium transition-colors ${
+            droneOn
+              ? guideTab === "metal-buckets"
+                ? "border-amber-400/60 bg-amber-400/15 text-amber-200"
+                : "border-indigo-400/50 bg-indigo-500/20 text-indigo-200"
+              : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700"
+          }`}
+        >
+          <Radio className={`h-3.5 w-3.5 ${droneOn ? "animate-pulse" : ""}`} />
+          {droneOn
+            ? `${keyMeta.label} ${guideTab === "metal-buckets" ? "Distorted " : ""}Drone On`
+            : `Start ${keyMeta.label} ${guideTab === "metal-buckets" ? "Distorted " : ""}Drone`}
+        </button>
+      </div>
+
+      {guideTab === "metal-buckets" ? (
+        <section className="space-y-4">
+          <div className="rounded-3xl border border-amber-400/25 bg-zinc-900/60 p-5 space-y-2">
+            <div className="flex items-center gap-2">
+              <Flame className="h-4 w-4 text-amber-400" aria-hidden="true" />
+              <h2 className="text-sm font-semibold text-zinc-100">
+                The 4 Metal Emotional Buckets (High-Gain Reference)
+              </h2>
+            </div>
+            <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed">
+              Instead of dry theory charts, group the 12 intervals by how they{" "}
+              <strong className="text-zinc-200">behave under heavy distortion</strong>{" "}
+              and link each fret to an iconic riff. Tap any interval card to hear it
+              ring over a distorted <strong className="text-amber-300">{keyMeta.label}</strong> drone.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {METAL_BUCKETS.map((bucket) => (
+              <div
+                key={bucket.id}
+                className={`rounded-3xl border bg-zinc-950/85 p-4 sm:p-5 space-y-3.5 ${bucket.borderClass}`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3
+                      className="text-sm font-bold tracking-wide"
+                      style={{ color: bucket.color }}
+                    >
+                      {bucket.name}
+                    </h3>
+                    <span
+                      className={`rounded-full border px-2 py-0.5 font-mono text-[10px] font-semibold ${bucket.badgeClass}`}
+                    >
+                      Frets {bucket.frets.join(" · ")}
+                    </span>
+                  </div>
+                  <p className="text-xs font-medium text-zinc-200">
+                    {bucket.vibe}
+                  </p>
+                  <p className="text-[11px] text-zinc-400 leading-relaxed">
+                    {bucket.highGainBehavior}
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  {bucket.frets.map((fret) => {
+                    const meta = METAL_INTERVAL_BY_FRET[fret];
+                    if (!meta) return null;
+                    const noteName = getNoteNameForDegree(rootPc, meta.semitone);
+                    const isPlaying = playingMetalFret === fret;
+                    return (
+                      <button
+                        key={fret}
+                        type="button"
+                        onClick={() => auditionMetalFret(fret)}
+                        className={`flex w-full items-start justify-between gap-3 rounded-2xl border p-3 text-left transition-all active:scale-[0.99] touch-manipulation ${
+                          isPlaying
+                            ? `${bucket.borderClass} bg-zinc-900 ${bucket.glowClass}`
+                            : "border-zinc-800/90 bg-zinc-900/65 hover:border-zinc-700 hover:bg-zinc-900"
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="inline-flex h-6 min-w-[2.25rem] items-center justify-center rounded-lg px-1.5 font-mono text-xs font-bold text-zinc-950"
+                              style={{ backgroundColor: bucket.color }}
+                            >
+                              Fret {fret}
+                            </span>
+                            <span className="text-xs font-bold text-zinc-100">
+                              {meta.intervalName}
+                            </span>
+                            <span className="font-mono text-[11px] text-zinc-400">
+                              ({meta.degreeLabel} · {noteName})
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-zinc-400">
+                            {meta.highGainCue}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                            <Music2
+                              className="h-3 w-3 text-zinc-500 shrink-0"
+                              aria-hidden="true"
+                            />
+                            {meta.songRefs.map((ref) => (
+                              <span
+                                key={ref}
+                                className="rounded-md border border-zinc-800 bg-zinc-950 px-1.5 py-0.5 text-[10px] font-medium text-zinc-300"
+                              >
+                                {ref}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                        <Volume2
+                          className={`mt-1 h-4 w-4 shrink-0 ${
+                            isPlaying ? "text-amber-300 animate-pulse" : "text-zinc-500"
+                          }`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* The 3 Core Concepts */}
       <section className="rounded-3xl border border-zinc-800/90 bg-zinc-900/50 p-5 space-y-4">
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-indigo-300" />
@@ -289,6 +483,8 @@ export function TrainGuideView({
           </div>
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

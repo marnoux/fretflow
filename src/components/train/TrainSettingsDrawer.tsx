@@ -12,6 +12,7 @@ const INSTRUMENTS: readonly {
   { id: "warm", label: "Warm Synth", desc: "Pure, balanced tone" },
   { id: "piano", label: "Piano", desc: "Clear acoustic partials" },
   { id: "guitar", label: "Guitar", desc: "Plucked nylon/steel feel" },
+  { id: "high-gain", label: "High-Gain Metal", desc: "Distorted 4×12 amp tone" },
   { id: "flute", label: "Flute", desc: "Airy, vocal woodwind" },
   { id: "strings", label: "Strings", desc: "Bowed ensemble sustain" },
   { id: "choir", label: "Choir", desc: "Warm vocal vowel pad" },
@@ -81,11 +82,12 @@ export function TrainSettingsPanel({
             <span className="block text-xs text-zinc-400 mb-1.5">
               Drone Voicing
             </span>
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-zinc-800 bg-zinc-950 p-1">
               {(
                 [
                   { id: "root-fifth", label: "Root + 5th" },
                   { id: "root-only", label: "Root Only" },
+                  { id: "distorted-a", label: "High-Gain" },
                 ] as const
               ).map((opt) => (
                 <button
@@ -94,7 +96,9 @@ export function TrainSettingsPanel({
                   onClick={() => onUpdateSettings({ droneMode: opt.id })}
                   className={`h-8 rounded-lg text-xs font-medium transition-colors ${
                     settings.droneMode === opt.id
-                      ? "bg-zinc-800 text-indigo-200"
+                      ? opt.id === "distorted-a"
+                        ? "bg-amber-400/20 text-amber-200"
+                        : "bg-zinc-800 text-indigo-200"
                       : "text-zinc-400 hover:text-zinc-200"
                   }`}
                 >

@@ -20,12 +20,14 @@ const CHORD_SOUNDS: readonly { id: ChordSoundPreset; label: string }[] = [
   { id: "pad", label: "Pad" },
   { id: "piano", label: "Piano" },
   { id: "guitar", label: "Guitar" },
+  { id: "high-gain", label: "High-Gain" },
 ];
 
 const FRETBOARD_SOUNDS: readonly { id: FretboardSoundPreset; label: string }[] =
   [
     { id: "piano", label: "Piano" },
     { id: "guitar", label: "Guitar" },
+    { id: "high-gain", label: "High-Gain" },
   ];
 
 function formatDb(db: number): string {
@@ -178,7 +180,7 @@ export function MixerPanel({
             <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               Chord sound
             </p>
-            <div className="mt-2 grid grid-cols-4 gap-1.5">
+            <div className="mt-2 grid grid-cols-3 sm:grid-cols-5 gap-1.5">
               {CHORD_SOUNDS.map((s) => {
                 const active = mixer.chordSound === s.id;
                 return (
@@ -187,9 +189,11 @@ export function MixerPanel({
                     type="button"
                     onClick={() => onUpdateMixer({ chordSound: s.id })}
                     aria-pressed={active}
-                    className={`min-h-9 rounded-xl border text-xs font-medium transition-colors ${
+                    className={`min-h-9 rounded-xl border px-1 text-xs font-medium transition-colors ${
                       active
-                        ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
+                        ? s.id === "high-gain"
+                          ? "border-amber-400/70 bg-amber-400/15 text-amber-200"
+                          : "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
                         : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700"
                     }`}
                   >
@@ -204,7 +208,7 @@ export function MixerPanel({
             <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               Fretboard sound
             </p>
-            <div className="mt-2 grid grid-cols-2 gap-1.5">
+            <div className="mt-2 grid grid-cols-3 gap-1.5">
               {FRETBOARD_SOUNDS.map((s) => {
                 const active = mixer.fretboardSound === s.id;
                 return (
@@ -215,7 +219,9 @@ export function MixerPanel({
                     aria-pressed={active}
                     className={`min-h-9 rounded-xl border text-xs font-medium transition-colors ${
                       active
-                        ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
+                        ? s.id === "high-gain"
+                          ? "border-amber-400/70 bg-amber-400/15 text-amber-200"
+                          : "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
                         : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700"
                     }`}
                   >
