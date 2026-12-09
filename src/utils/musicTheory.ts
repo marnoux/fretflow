@@ -1664,23 +1664,29 @@ export interface FretNoteClassification {
 }
 
 /**
- * Computes the optimal 5-fret ergonomic position box start fret (1..19)
- * for a given chord root across the guitar's current tuning.
+ * Computes the optimal 5-fret ergonomic position box start fret
+ * for a given chord root across the guitar's current tuning and visible fret count.
  */
 export function computePositionBoxStart(
   chordRootPc: PitchClass,
   tuningMidiNotes: readonly number[],
+  maxFrets = 24,
 ): number {
   // Prefer anchoring on the primary bass/rhythm string (low E on 6-str, or 6th string E on 7-str Drop A)
-  const anchorStringIdx =
-    tuningMidiNotes.length >= 7 ? 1 : 0;
-  const openPc = ((tuningMidiNotes[anchorStringIdx] ?? 40) % 12 + 12) % 12;
+  const anchorStringIdx = tuningMidiNotes.length >= 7 ? 1 : 0;
+  const openPc = (((tuningMidiNotes[anchorStringIdx] ?? 40) % 12) + 12) % 12;
   let rootFret = (chordRootPc - openPc + 12) % 12;
+
+  if (maxFrets <= 12) {
+    // Keep the 5-fret position box completely within the visible 12-fret neck
+    return Math.max(0, Math.min(maxFrets - 4, rootFret));
+  }
+
   // Avoid fret 0-2 crowding for box highlight unless low; prefer frets 3..14 sweet spot
   if (rootFret < 3) {
     rootFret += 12;
   }
-  return Math.max(1, Math.min(19, rootFret));
+  return Math.max(1, Math.min(maxFrets - 5, rootFret));
 }
 
 /**

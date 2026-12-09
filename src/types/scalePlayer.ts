@@ -64,6 +64,7 @@ export type BeatSoundMode = "click" | "groove-4-4" | "groove-6-8" | "groove-7-4"
 export type ChordSoundPreset = "default" | "pad" | "piano" | "guitar";
 export type FretboardSoundPreset = "piano" | "guitar";
 export type FretboardPalette = "classic" | "original" | "ember";
+export type FretCount = 12 | 24;
 
 export type StringCount = 4 | 5 | 6 | 7 | 8 | 9;
 
@@ -198,6 +199,7 @@ export interface FretboardDisplaySettings {
   leftHanded: boolean;
   showFretPositionDots: boolean;
   showNeckInlays: boolean;
+  fretCount: FretCount;
   palette: FretboardPalette;
   colourByDegree: boolean;
   moneyNotes: boolean;

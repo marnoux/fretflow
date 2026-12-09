@@ -711,6 +711,14 @@ export function ScalePlayerView({
         : state.targetDegree === "7" && state.voicing === "seventh"
           ? "7th"
           : null;
+  const is12Frets = state.display.fretCount === 12;
+  const viewButtonLabel = targetSubLabel
+    ? is12Frets
+      ? `${targetSubLabel} · 12f`
+      : targetSubLabel
+    : is12Frets
+      ? "12 frets"
+      : "View";
 
   return (
     <div className="relative flex flex-col gap-3 md:flex-row md:items-stretch md:gap-4">
@@ -894,13 +902,13 @@ export function ScalePlayerView({
                 aria-label="Neck display settings"
                 aria-expanded={isViewPopoverOpen}
                 className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors touch-manipulation ${
-                  targetSubLabel || isViewPopoverOpen
+                  targetSubLabel || is12Frets || isViewPopoverOpen
                     ? "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
                     : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800"
                 }`}
               >
                 <Eye className="h-4 w-4" aria-hidden="true" />
-                <span>{targetSubLabel ?? "View"}</span>
+                <span>{viewButtonLabel}</span>
               </button>
 
               <ViewSettingsPopover
@@ -908,6 +916,7 @@ export function ScalePlayerView({
                 triggerRef={viewTriggerRef}
                 labelMode={state.labelMode}
                 targetDegree={state.targetDegree}
+                fretCount={state.display.fretCount}
                 voicing={state.voicing}
                 onClose={() => setIsViewPopoverOpen(false)}
                 onSelectLabelMode={(labelMode) =>
@@ -915,6 +924,9 @@ export function ScalePlayerView({
                 }
                 onSelectTargetDegree={(targetDegree) =>
                   setState((prev) => ({ ...prev, targetDegree }))
+                }
+                onSelectFretCount={(fretCount) =>
+                  handleUpdateDisplay({ fretCount })
                 }
               />
             </div>

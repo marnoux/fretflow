@@ -2,6 +2,7 @@ import type {
   BeatSoundMode,
   ChordSoundPreset,
   ChordVoicing,
+  FretCount,
   FretboardLabelMode,
   FretboardPalette,
   FretboardSoundPreset,
@@ -66,6 +67,7 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
       leftHanded: false,
       showFretPositionDots: true,
       showNeckInlays: true,
+      fretCount: 24,
       palette: "original",
       colourByDegree: false,
       moneyNotes: false,
@@ -112,6 +114,7 @@ const VALID_PALETTES = new Set<FretboardPalette>([
 ]);
 const VALID_TIME_SIGS = new Set<string>(PLAY_TIME_SIGNATURES);
 const VALID_STRING_COUNTS = new Set<number>([4, 5, 6, 7, 8, 9]);
+const VALID_FRET_COUNTS = new Set<FretCount>([12, 24]);
 
 export function sanitizeScalePlayerState(
   raw: unknown,
@@ -280,6 +283,9 @@ export function sanitizeScalePlayerState(
         rawDisplay.showNeckInlays !== undefined
           ? Boolean(rawDisplay.showNeckInlays)
           : defaults.display.showNeckInlays,
+      fretCount: VALID_FRET_COUNTS.has(Number(rawDisplay.fretCount) as FretCount)
+        ? (Number(rawDisplay.fretCount) as FretCount)
+        : defaults.display.fretCount,
       palette: VALID_PALETTES.has(rawDisplay.palette as FretboardPalette)
         ? (rawDisplay.palette as FretboardPalette)
         : defaults.display.palette,

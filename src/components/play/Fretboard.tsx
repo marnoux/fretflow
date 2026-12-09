@@ -38,8 +38,8 @@ interface FretboardProps {
   onPlayFretNote: (midi: number) => void;
 }
 
-const TOTAL_FRETS = 24;
 const FRET_WIDTH_PX = 62;
+const COMPACT_FRET_MIN_WIDTH_PX = 48;
 const SINGLE_INLAY_FRETS = new Set([3, 5, 7, 9, 15, 17, 19, 21]);
 const DOUBLE_INLAY_FRETS = new Set([12, 24]);
 
@@ -293,14 +293,24 @@ export function Fretboard({
     }));
   }, [preferFlats, tuning.midiNotes, tuning.stringCount]);
 
+  const totalFrets = display.fretCount;
+  const minFretWidthPx =
+    totalFrets === 12 ? COMPACT_FRET_MIN_WIDTH_PX : FRET_WIDTH_PX;
+  const fretGridTemplate = `repeat(${totalFrets}, minmax(${minFretWidthPx}px, 1fr))`;
+
   const fretNumbers = useMemo(() => {
-    const arr = Array.from({ length: TOTAL_FRETS }, (_, i) => i + 1);
+    const arr = Array.from({ length: totalFrets }, (_, i) => i + 1);
     return display.leftHanded ? arr.reverse() : arr;
-  }, [display.leftHanded]);
+  }, [display.leftHanded, totalFrets]);
 
   const positionBoxStart = useMemo(
-    () => computePositionBoxStart(activeChord.rootPc, tuning.midiNotes),
-    [activeChord.rootPc, tuning.midiNotes],
+    () =>
+      computePositionBoxStart(
+        activeChord.rootPc,
+        tuning.midiNotes,
+        totalFrets,
+      ),
+    [activeChord.rootPc, totalFrets, tuning.midiNotes],
   );
 
   // Auto-scroll horizontally to keep the active chord's position centered when unlocked
@@ -312,19 +322,21 @@ export function Fretboard({
     if (!el) {
       return;
     }
-    const centerFret = positionBoxStart + 2;
+    const centerFret = Math.max(1, Math.min(totalFrets, positionBoxStart + 2));
     const fretIdx = display.leftHanded
-      ? TOTAL_FRETS - centerFret
+      ? totalFrets - centerFret
       : centerFret - 1;
+    const actualFretWidth =
+      el.scrollWidth > 0 ? el.scrollWidth / totalFrets : minFretWidthPx;
     const targetScrollLeft = Math.max(
       0,
-      fretIdx * FRET_WIDTH_PX + FRET_WIDTH_PX / 2 - el.clientWidth / 2,
+      fretIdx * actualFretWidth + actualFretWidth / 2 - el.clientWidth / 2,
     );
     el.scrollTo({
       left: targetScrollLeft,
       behavior: "smooth",
     });
-  }, [display.leftHanded, neckLocked, positionBoxStart]);
+  }, [display.leftHanded, minFretWidthPx, neckLocked, positionBoxStart, totalFrets]);
 
   const palette = PALETTES[display.palette];
 
@@ -357,7 +369,7 @@ export function Fretboard({
     <div
       className="grid items-center select-none"
       style={{
-        gridTemplateColumns: `repeat(${TOTAL_FRETS}, ${FRET_WIDTH_PX}px)`,
+        gridTemplateColumns: fretGridTemplate,
       }}
     >
       {fretNumbers.map((fret) => {
@@ -530,12 +542,15 @@ export function Fretboard({
       <div className="flex items-stretch">
         {!display.leftHanded && nutColumn}
 
-        {/* Horizontally scrollable 24-fret neck */}
+        {/* Horizontally scrollable guitar neck (12 or 24 frets) */}
         <div
           ref={scrollRef}
           className="flex-1 overflow-x-auto overscroll-x-contain pb-1"
         >
-          <div style={{ width: TOTAL_FRETS * FRET_WIDTH_PX }}>
+          <div
+            className="w-full"
+            style={{ minWidth: totalFrets * minFretWidthPx }}
+          >
             {renderFretHeaderRow("top")}
 
             {/* Fretboard strings + wires + inlays + interactive note nodes */}
@@ -547,7 +562,7 @@ export function Fretboard({
               <div
                 className="pointer-events-none absolute inset-0 grid"
                 style={{
-                  gridTemplateColumns: `repeat(${TOTAL_FRETS}, ${FRET_WIDTH_PX}px)`,
+                  gridTemplateColumns: fretGridTemplate,
                 }}
               >
                 {fretNumbers.map((fret) => {
@@ -611,7 +626,7 @@ export function Fretboard({
                     className="grid"
                     style={{
                       height: rowHeightPx,
-                      gridTemplateColumns: `repeat(${TOTAL_FRETS}, ${FRET_WIDTH_PX}px)`,
+                      gridTemplateColumns: fretGridTemplate,
                     }}
                   >
                     {fretNumbers.map((fret) => {

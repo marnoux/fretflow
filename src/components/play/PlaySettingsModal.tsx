@@ -486,6 +486,41 @@ export function PlaySettingsModal({
             <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
               Fretboard
             </h3>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-2.5">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-zinc-100">
+                  Visible frets
+                </p>
+                <p className="mt-0.5 text-[11px] text-zinc-400">
+                  Show only the first 12 frets or the full 24-fret neck.
+                </p>
+              </div>
+              <div
+                role="group"
+                aria-label="Visible frets"
+                className="inline-flex shrink-0 items-center rounded-lg border border-zinc-800 bg-zinc-900 p-0.5"
+              >
+                {([12, 24] as const).map((count) => {
+                  const active = display.fretCount === count;
+                  return (
+                    <button
+                      key={count}
+                      id={`btn-settings-frets-${count}`}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => onUpdateDisplay({ fretCount: count })}
+                      className={`h-7 rounded-md px-2.5 text-xs font-semibold transition-colors touch-manipulation ${
+                        active
+                          ? "bg-emerald-500/20 text-emerald-200 shadow-sm ring-1 ring-emerald-400/50"
+                          : "text-zinc-400 hover:text-zinc-100"
+                      }`}
+                    >
+                      {count} frets
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
             <ToggleRow
               label="Left-handed mode"
               description="Flip the fretboard so the nut is on the right."
@@ -494,7 +529,11 @@ export function PlaySettingsModal({
             />
             <ToggleRow
               label="Fret position dots"
-              description="Edge markers along frets 3, 5, 7, 9, 12, 15, 17, 19, 21, and 24."
+              description={
+                display.fretCount === 12
+                  ? "Edge markers along frets 3, 5, 7, 9, and 12."
+                  : "Edge markers along frets 3, 5, 7, 9, 12, 15, 17, 19, 21, and 24."
+              }
               checked={display.showFretPositionDots}
               onChange={(showFretPositionDots) =>
                 onUpdateDisplay({ showFretPositionDots })
