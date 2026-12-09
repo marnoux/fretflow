@@ -17,6 +17,7 @@ const VOICING_OPTIONS: readonly {
   desc: string;
 }[] = [
   { id: "drone", label: "1 · Drone", desc: "Root pedal only" },
+  { id: "power", label: "5 · Drop Barre", desc: "1-finger power chord (7–6–5)" },
   { id: "triad", label: "3 · Triad", desc: "Root, 3rd & 5th" },
   { id: "seventh", label: "7 · 7th", desc: "Rich 4-note 7th chords" },
 ];
@@ -91,7 +92,9 @@ export function VoicingSettingsPopover({
                     active
                       ? opt.id === "seventh"
                         ? "border-purple-400/60 bg-purple-500/15 text-purple-200"
-                        : "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
+                        : opt.id === "power"
+                          ? "border-amber-400/70 bg-amber-500/15 text-amber-200"
+                          : "border-emerald-400/60 bg-emerald-400/15 text-emerald-200"
                       : "border-zinc-800 bg-zinc-950 text-zinc-200 hover:border-zinc-700"
                   }`}
                 >

@@ -35,7 +35,7 @@ export interface ScaleDefinition {
   progressionFamily: "major" | "minor" | "phrygian" | "dominant" | "exotic";
 }
 
-export type ChordVoicing = "drone" | "triad" | "seventh";
+export type ChordVoicing = "drone" | "power" | "triad" | "seventh";
 export type CustomChordType = "bass" | "power" | "triad" | "seventh";
 export type BassMode = "none" | "static" | "follow";
 
@@ -154,7 +154,51 @@ export interface ProgressionPreset {
   /** Scale degree indices (0-based, e.g. 0 = I, 4 = V) */
   degrees: number[];
   romanLabel: string; // e.g. "I–V"
-  family: "major" | "minor" | "phrygian" | "dominant" | "exotic" | "any";
+  family:
+    | "major"
+    | "minor"
+    | "phrygian"
+    | "dominant"
+    | "exotic"
+    | "any"
+    | "drop-a-barre";
+  /** Optional semitone/fret offsets from root for 1-finger Drop A power chord barre progressions */
+  barreFrets?: readonly number[];
+  /** Optional short metal mood/vibe tag */
+  moodTag?: string;
+  /** Optional recommended scale id for Drop A barre presets */
+  recommendedScaleId?: string;
+}
+
+export type RiffStepKind = "chug" | "note" | "rest";
+export type RiffStringRole = "low" | "mid";
+export type RiffSubdivision = "8th" | "16th";
+export type RiffHarmonyDirection = "above" | "below";
+
+export interface RiffStep {
+  kind: RiffStepKind;
+  /** Fret 0..12 on the pedal/melody root string (7th low A or 5th mid A in Drop A) */
+  fret: number;
+  /** "low" = lowest drop string (7th str A1), "mid" = octave-up mirror string (5th str A2) */
+  stringRole: RiffStringRole;
+  /** Palm-muted chug vs open ringing note */
+  palmMute: boolean;
+}
+
+export interface RiffPattern {
+  id: string;
+  name: string;
+  subdivision: RiffSubdivision;
+  steps: RiffStep[];
+}
+
+export interface RiffLabState {
+  subdivision: RiffSubdivision;
+  harmonizerEnabled: boolean;
+  harmonyDirection: RiffHarmonyDirection;
+  withDrums: boolean;
+  steps: RiffStep[];
+  savedRiffs: RiffPattern[];
 }
 
 export interface CustomProgressionStep {
@@ -229,6 +273,8 @@ export interface FretboardDisplaySettings {
   islandStartFret: number;
   /** Anchor fret for Chunked 3NPS Position Grouping (e.g. 5 = 5th position) */
   chunkAnchorFret: number;
+  /** Highlight scale-specific color tension targets (e.g. ♭2 → 1, 7 → 1) on the fretboard */
+  showColorTargets: boolean;
 }
 
 export interface ScalePlayerPersistedState {
@@ -251,5 +297,6 @@ export interface ScalePlayerPersistedState {
   tuning: TuningConfig;
   mixer: MixerState;
   display: FretboardDisplaySettings;
+  riffLab: RiffLabState;
   hasDismissedStartTip: boolean;
 }

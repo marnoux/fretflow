@@ -4,7 +4,12 @@ import type {
   ChordVoicing,
   DiatonicChord,
   PlayTimeSignature,
+  TuningConfig,
 } from "../../types/scalePlayer";
+import {
+  getDropBarreFretForPitchClass,
+  hasDropPowerBarreTuning,
+} from "../../utils/dropAMetalTheory";
 import { METAL_GROOVES, isMetalGrooveId } from "../../utils/metalGrooves";
 import type { ResolvedProgressionSlot } from "../../hooks/useScalePlayerAudio";
 
@@ -12,6 +17,7 @@ interface ChordDeckProps {
   diatonicChords: DiatonicChord[];
   selectedChordDegree: number;
   activeChord: DiatonicChord;
+  tuning: TuningConfig;
   isProgressionPlaying: boolean;
   isAutoMode: boolean;
   progressionSlots: ResolvedProgressionSlot[];
@@ -56,6 +62,7 @@ function MetronomeIcon({ className }: { className?: string }) {
 export function ChordDeck({
   diatonicChords,
   selectedChordDegree,
+  tuning,
   isProgressionPlaying,
   isAutoMode,
   progressionSlots,
@@ -79,10 +86,24 @@ export function ChordDeck({
 }: ChordDeckProps) {
   const showCollapsedProgression =
     isProgressionPlaying && !isAutoMode && progressionSlots.length > 0;
+  const isDropBarreTuning = hasDropPowerBarreTuning(tuning);
 
-  const voicingNum = voicing === "drone" ? "1" : voicing === "seventh" ? "7" : "3";
+  const voicingNum =
+    voicing === "drone"
+      ? "1"
+      : voicing === "power"
+        ? "5"
+        : voicing === "seventh"
+          ? "7"
+          : "3";
   const voicingLabel =
-    voicing === "drone" ? "DRONE" : voicing === "seventh" ? "7TH" : "TRIAD";
+    voicing === "drone"
+      ? "DRONE"
+      : voicing === "power"
+        ? "BARRE 5"
+        : voicing === "seventh"
+          ? "7TH"
+          : "TRIAD";
 
   const controlCards = (
     <>
@@ -188,9 +209,11 @@ export function ChordDeck({
         className={`relative flex min-h-[104px] flex-col rounded-2xl border transition-colors ${
           voicing === "seventh"
             ? "border-purple-400/70 bg-purple-600/25 text-purple-100 hover:border-purple-400"
-            : voicing === "drone"
-              ? "border-sky-400/60 bg-sky-500/15 text-sky-100 hover:border-sky-400"
-              : "border-zinc-800 bg-zinc-900/90 text-zinc-200 hover:border-zinc-700"
+            : voicing === "power"
+              ? "border-amber-400/70 bg-amber-500/20 text-amber-100 hover:border-amber-400"
+              : voicing === "drone"
+                ? "border-sky-400/60 bg-sky-500/15 text-sky-100 hover:border-sky-400"
+                : "border-zinc-800 bg-zinc-900/90 text-zinc-200 hover:border-zinc-700"
         }`}
       >
         <button
@@ -198,7 +221,7 @@ export function ChordDeck({
           type="button"
           onClick={onCycleVoicing}
           aria-label={`Cycle chord voicing (current: ${voicingLabel})`}
-          title="Click to cycle Triad → 7th → Drone (T)"
+          title="Click to cycle Triad → 7th → Power Barre → Drone (T)"
           className="flex flex-1 flex-col items-center justify-center gap-1 px-2 pt-5 pb-2.5 text-center touch-manipulation"
         >
           <span className="text-xl font-bold leading-none tabular-nums">
@@ -267,7 +290,12 @@ export function ChordDeck({
 
                   <div className="relative z-[1] flex items-center justify-between">
                     <span className="text-xs font-medium text-zinc-400">
-                      {chord ? chord.roman : "Rest"}
+                      {chord
+                        ? isDropBarreTuning &&
+                          (voicing === "power" || chord.quality === "power")
+                          ? `Fret ${getDropBarreFretForPitchClass(chord.rootPc, tuning)}`
+                          : chord.roman
+                        : "Rest"}
                     </span>
                     {isCurrent && (
                       <span className="h-2.5 w-2.5 rounded-[3px] bg-emerald-400" />
@@ -355,7 +383,11 @@ export function ChordDeck({
                         isSelected ? "text-emerald-400/90" : "text-zinc-500"
                       }`}
                     >
-                      {voicing === "drone" ? "" : chord.roman}
+                      {voicing === "drone"
+                        ? ""
+                        : voicing === "power" && isDropBarreTuning
+                          ? `Fr ${getDropBarreFretForPitchClass(chord.rootPc, tuning)}`
+                          : chord.roman}
                     </span>
                     {isSelected && (
                       <span className="h-2.5 w-2.5 rounded-[3px] bg-emerald-400" />

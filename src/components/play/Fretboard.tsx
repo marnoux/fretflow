@@ -23,8 +23,12 @@ import {
   STANDARD_INLAY_FRETS,
   computeChunkedPosition,
   computeOctavePaths,
+  getDropBarreFretForPitchClass,
   getDropMirrorPair,
+  getScaleColorTargets,
+  hasDropPowerBarreTuning,
 } from "../../utils/dropAMetalTheory";
+import type { ActiveRiffHighlight } from "../../utils/riffSequencerEngine";
 import { midiToNoteName, midiToNoteWithOctave, midiToPitchClass } from "../../utils/tunings";
 
 interface FretboardProps {
@@ -40,6 +44,7 @@ interface FretboardProps {
   display: FretboardDisplaySettings;
   hearingMidi: number | null;
   flashedMidi: number | null;
+  activeRiffHighlight?: ActiveRiffHighlight | null;
   onToggleNeckLock: () => void;
   onPlayFretNote: (midi: number) => void;
 }
@@ -269,6 +274,7 @@ export function Fretboard({
   display,
   hearingMidi,
   flashedMidi,
+  activeRiffHighlight = null,
   onToggleNeckLock,
   onPlayFretNote,
 }: FretboardProps) {
@@ -291,6 +297,28 @@ export function Fretboard({
   // Drop-tuning octave mirror pair (7th <-> 5th on 7-string Drop A)
   const dropMirror = useMemo(() => getDropMirrorPair(tuning), [tuning]);
   const isMirrorActive = Boolean(display.mirrorFifthString && dropMirror);
+
+  // Drop A 1-finger power chord barre (strings 7-6-5)
+  const isDropBarreActive =
+    (voicing === "power" || activeChord.quality === "power") &&
+    hasDropPowerBarreTuning(tuning);
+  const dropBarreFret = useMemo(
+    () =>
+      isDropBarreActive
+        ? getDropBarreFretForPitchClass(activeChord.rootPc, tuning)
+        : null,
+    [activeChord.rootPc, isDropBarreActive, tuning],
+  );
+
+  // Scale-specific Color-Note Tension Targets (e.g. ♭2 -> 1 in Phrygian, 7 -> 1 in Harmonic Minor)
+  const colorTargetByPc = useMemo(() => {
+    if (!display.showColorTargets) {
+      return null;
+    }
+    return new Map(
+      getScaleColorTargets(rootPc, activeScale).map((t) => [t.pitchClass, t]),
+    );
+  }, [activeScale, display.showColorTargets, rootPc]);
 
   // Strings rendered top-to-bottom from HIGHEST pitch to LOWEST pitch (standard TAB layout)
   const displayStrings = useMemo(() => {
@@ -392,7 +420,7 @@ export function Fretboard({
     return false;
   };
 
-  // Auto-scroll horizontally to keep active chord, island, or chunked position centered when unlocked
+  // Auto-scroll horizontally to keep active chord, barre, island, or chunked position centered when unlocked
   const scrollTargetCenterFret = useMemo(() => {
     if (focusOverlay === "island") {
       return Math.max(1, Math.min(totalFrets, safeIslandStart + 2));
@@ -400,8 +428,12 @@ export function Fretboard({
     if (focusOverlay === "chunks") {
       return Math.max(1, Math.min(totalFrets, safeChunkAnchor + 2));
     }
+    if (dropBarreFret !== null) {
+      return Math.max(1, Math.min(totalFrets, dropBarreFret === 0 ? 2 : dropBarreFret));
+    }
     return Math.max(1, Math.min(totalFrets, positionBoxStart + 2));
   }, [
+    dropBarreFret,
     focusOverlay,
     positionBoxStart,
     safeChunkAnchor,
@@ -657,6 +689,33 @@ export function Fretboard({
 
           const isGlowing =
             hearingMidi === str.midi || flashedMidi === str.midi;
+          const isOpenBarreString =
+            dropBarreFret === 0 && str.stringIndex <= 2;
+          const isOpenRiffLead = Boolean(
+            activeRiffHighlight?.lead &&
+              activeRiffHighlight.lead.stringIndex === str.stringIndex &&
+              activeRiffHighlight.lead.fret === 0,
+          );
+          const isOpenRiffHarmony = Boolean(
+            activeRiffHighlight?.harmony &&
+              activeRiffHighlight.harmony.stringIndex === str.stringIndex &&
+              activeRiffHighlight.harmony.fret === 0,
+          );
+          const openColorTarget =
+            info.inScale && colorTargetByPc
+              ? colorTargetByPc.get(str.openPc) ?? null
+              : null;
+
+          if (openColorTarget && style && style.opacity > 0.35) {
+            style = {
+              ...style,
+              borderColor: "#fb7185",
+              backgroundColor: "rgba(251, 113, 133, 0.28)",
+              textColor: "#ffe4e6",
+              borderWidth: 2.5,
+              opacity: 1,
+            };
+          }
 
           return (
             <div
@@ -673,35 +732,75 @@ export function Fretboard({
                 onMouseLeave={() => setHoveredCell(null)}
                 aria-label={`Open string ${str.fullLabel}`}
                 title={
-                  isLinkedString
-                    ? `Open string ${str.fullLabel} (Linked Mirror String) — click to hear`
-                    : `Open string ${str.fullLabel} — click to hear`
+                  isOpenBarreString
+                    ? `Open string ${str.fullLabel} (1-Finger Drop Barre ${activeChord.symbol}) — click to hear`
+                    : openColorTarget
+                      ? `Open string ${str.fullLabel} · Color Target: ${openColorTarget.cue}`
+                      : isLinkedString
+                        ? `Open string ${str.fullLabel} (Linked Mirror String) — click to hear`
+                        : `Open string ${str.fullLabel} — click to hear`
                 }
                 style={
-                  style
+                  isOpenRiffLead
                     ? {
-                        borderColor: style.borderColor,
-                        backgroundColor: style.backgroundColor,
-                        borderWidth: style.borderWidth,
-                        color: style.textColor,
-                        opacity: style.opacity,
+                        borderColor: "#22d3ee",
+                        backgroundColor: "rgba(34, 211, 238, 0.34)",
+                        borderWidth: 2.5,
+                        color: "#ffffff",
+                        opacity: 1,
                       }
-                    : undefined
+                    : isOpenRiffHarmony
+                      ? {
+                          borderColor: "#e879f9",
+                          backgroundColor: "rgba(232, 121, 249, 0.34)",
+                          borderWidth: 2.5,
+                          color: "#ffffff",
+                          opacity: 1,
+                        }
+                      : isOpenBarreString
+                        ? {
+                            borderColor: "#f59e0b",
+                            backgroundColor: "rgba(245, 158, 11, 0.28)",
+                            borderWidth: 2.5,
+                            color: "#fef3c7",
+                            opacity: 1,
+                          }
+                        : style
+                          ? {
+                              borderColor: style.borderColor,
+                              backgroundColor: style.backgroundColor,
+                              borderWidth: style.borderWidth,
+                              color: style.textColor,
+                              opacity: style.opacity,
+                            }
+                          : undefined
                 }
                 className={`inline-flex h-7 w-7 items-center justify-center text-[11px] font-bold transition-all touch-manipulation hover:scale-110 active:scale-95 ${
-                  info.inScale || (focusOverlay === "octaves" && str.openPc === rootPc)
-                    ? info.isSquare
+                  info.inScale ||
+                  isOpenBarreString ||
+                  isOpenRiffLead ||
+                  isOpenRiffHarmony ||
+                  (focusOverlay === "octaves" && str.openPc === rootPc)
+                    ? info.isSquare || isOpenBarreString
                       ? "rounded-[6px] border-solid"
                       : "rounded-full border-solid"
                     : "rounded-full text-zinc-500 hover:text-zinc-300"
                 } ${
-                  isGlowing
-                    ? "ring-2 ring-white shadow-[0_0_16px_rgba(255,255,255,0.9)] scale-110"
-                    : mirrorGlow
-                      ? "ring-2 ring-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
-                      : isLinkedString
-                        ? "ring-1 ring-amber-400/50"
-                        : ""
+                  isOpenRiffLead
+                    ? "ring-2 ring-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.85)] scale-110"
+                    : isOpenRiffHarmony
+                      ? "ring-2 ring-fuchsia-300 shadow-[0_0_16px_rgba(232,121,249,0.85)] scale-110"
+                      : isGlowing
+                        ? "ring-2 ring-white shadow-[0_0_16px_rgba(255,255,255,0.9)] scale-110"
+                        : isOpenBarreString
+                          ? "ring-2 ring-amber-400/80 shadow-[0_0_14px_rgba(245,158,11,0.55)]"
+                          : mirrorGlow
+                            ? "ring-2 ring-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
+                            : openColorTarget
+                              ? "ring-2 ring-rose-400/70 shadow-[0_0_12px_rgba(251,113,133,0.45)]"
+                              : isLinkedString
+                                ? "ring-1 ring-amber-400/50"
+                                : ""
                 }`}
               >
                 {str.noteName}
@@ -801,6 +900,33 @@ export function Fretboard({
                   );
                 })}
               </div>
+
+              {/* One-Finger Drop A Power Chord Barre Frame (Strings 7–6–5) */}
+              {dropBarreFret !== null &&
+                dropBarreFret >= 1 &&
+                dropBarreFret <= totalFrets &&
+                (() => {
+                  const colIdx = display.leftHanded
+                    ? totalFrets - dropBarreFret
+                    : dropBarreFret - 1;
+                  const upperVisualIdx = tuning.stringCount - 3; // String 5 (index 2)
+                  return (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute z-[1] rounded-xl border-2 border-amber-400/85 bg-amber-400/15 shadow-[0_0_20px_rgba(245,158,11,0.28)]"
+                      style={{
+                        left: `calc(${(colIdx / totalFrets) * 100}% + 4px)`,
+                        width: `calc(${(1 / totalFrets) * 100}% - 8px)`,
+                        top: upperVisualIdx * rowHeightPx + 3,
+                        height: rowHeightPx * 3 - 6,
+                      }}
+                    >
+                      <span className="absolute -top-5 left-1/2 -translate-x-1/2 rounded-full border border-amber-400/70 bg-zinc-950/95 px-2 py-0.5 font-mono text-[9px] font-bold text-amber-200 whitespace-nowrap shadow">
+                        1-Finger Barre · {activeChord.symbol} (Fr {dropBarreFret})
+                      </span>
+                    </div>
+                  );
+                })()}
 
               {/* 2-String Island Isolation highlight frame */}
               {focusOverlay === "island" && (() => {
@@ -997,12 +1123,30 @@ export function Fretboard({
                         fret <= positionBoxStart + 6;
                       const mirrorGlow = isMirroredTwin(str.stringIndex, fret);
                       const isGlowing = isExactGlowing || isHearingPcGlow;
+                      const isRiffLead = Boolean(
+                        activeRiffHighlight?.lead &&
+                          activeRiffHighlight.lead.stringIndex ===
+                            str.stringIndex &&
+                          activeRiffHighlight.lead.fret === fret,
+                      );
+                      const isRiffHarmony = Boolean(
+                        activeRiffHighlight?.harmony &&
+                          activeRiffHighlight.harmony.stringIndex ===
+                            str.stringIndex &&
+                          activeRiffHighlight.harmony.fret === fret,
+                      );
+                      const isInDropBarreCell =
+                        dropBarreFret !== null &&
+                        dropBarreFret === fret &&
+                        str.stringIndex <= 2;
 
-                      // Inlay Dot Overlay: show crisp skip marker on out-of-scale inlay frets
+                      // Inlay Dot Overlay or live chromatic Riff / Barre highlight on out-of-scale frets
                       if (!info.inScale) {
                         const showInlaySkip =
                           focusOverlay === "inlays" &&
                           STANDARD_INLAY_FRETS.has(fret);
+                        const showChromaticNode =
+                          isRiffLead || isRiffHarmony || isInDropBarreCell;
                         return (
                           <button
                             key={`cell-${str.visualIdx}-${fret}`}
@@ -1018,7 +1162,39 @@ export function Fretboard({
                             aria-label={`${midiToNoteWithOctave(midi, preferFlats)}, fret ${fret}`}
                             className="group flex h-full w-full items-center justify-center focus:outline-none touch-manipulation"
                           >
-                            {showInlaySkip ? (
+                            {showChromaticNode ? (
+                              <span
+                                style={{
+                                  width: markerSizePx,
+                                  height: markerSizePx,
+                                  borderColor: isRiffLead
+                                    ? "#22d3ee"
+                                    : isRiffHarmony
+                                      ? "#e879f9"
+                                      : "#f59e0b",
+                                  backgroundColor: isRiffLead
+                                    ? "rgba(34, 211, 238, 0.34)"
+                                    : isRiffHarmony
+                                      ? "rgba(232, 121, 249, 0.34)"
+                                      : "rgba(245, 158, 11, 0.25)",
+                                  borderWidth: 2.5,
+                                  color: "#ffffff",
+                                }}
+                                className={`inline-flex items-center justify-center border-solid text-[11px] font-bold leading-none transition-transform duration-150 ${
+                                  isInDropBarreCell
+                                    ? "rounded-[7px]"
+                                    : "rounded-full"
+                                } ${
+                                  isRiffLead
+                                    ? "ring-2 ring-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.85)] scale-110"
+                                    : isRiffHarmony
+                                      ? "ring-2 ring-fuchsia-300 shadow-[0_0_16px_rgba(232,121,249,0.85)] scale-110"
+                                      : "ring-1 ring-amber-400/70"
+                                }`}
+                              >
+                                {fret}
+                              </span>
+                            ) : showInlaySkip ? (
                               <span
                                 title={`Skip fret ${fret} (${midiToNoteName(midi, preferFlats)} — outside scale)`}
                                 className={`inline-flex h-5 w-5 items-center justify-center rounded-full border border-zinc-800/90 bg-zinc-950/90 text-[10px] font-bold text-zinc-600 transition-all ${
@@ -1152,16 +1328,49 @@ export function Fretboard({
                         }
                       }
 
+                      // Apply Color-Note Targeter emphasis (when not dimmed out by an isolation overlay)
+                      const colorTarget =
+                        colorTargetByPc && markerStyle.opacity > 0.35
+                          ? colorTargetByPc.get(notePc) ?? null
+                          : null;
+                      if (colorTarget) {
+                        markerStyle = {
+                          ...markerStyle,
+                          borderColor: "#fb7185",
+                          backgroundColor: "rgba(251, 113, 133, 0.28)",
+                          textColor: "#ffe4e6",
+                          borderWidth: 2.5,
+                          opacity: 1,
+                        };
+                        if (labelMode === "off" && overrideLabelText === null) {
+                          overrideLabelText = colorTarget.shortBadge;
+                        }
+                      }
+
+                      if (isInDropBarreCell) {
+                        markerStyle = {
+                          ...markerStyle,
+                          borderColor: "#f59e0b",
+                          backgroundColor: "rgba(245, 158, 11, 0.3)",
+                          textColor: "#fef3c7",
+                          borderWidth: 2.6,
+                          opacity: 1,
+                        };
+                        shapeClass = "rounded-[7px]";
+                      }
+
                       const labelText =
-                        overrideLabelText !== null
-                          ? overrideLabelText
-                          : labelMode === "degrees"
-                            ? info.degreeLabel
-                            : labelMode === "names"
-                              ? info.noteName
-                              : labelMode === "frets"
-                                ? String(fret)
-                                : "";
+                        isRiffLead || isRiffHarmony
+                          ? String(fret)
+                          : overrideLabelText !== null
+                            ? overrideLabelText
+                            : labelMode === "degrees"
+                              ? info.degreeLabel
+                              : labelMode === "names"
+                                ? info.noteName
+                                : labelMode === "frets"
+                                  ? String(fret)
+                                  : "";
 
                       return (
                         <button
@@ -1176,43 +1385,68 @@ export function Fretboard({
                           }
                           onMouseLeave={() => setHoveredCell(null)}
                           aria-label={`${midiToNoteWithOctave(midi, preferFlats)}, degree ${info.degreeLabel}, fret ${fret}`}
-                          title={`${midiToNoteWithOctave(midi, preferFlats)} · ${info.degreeLabel} · fret ${fret}`}
+                          title={
+                            colorTarget
+                              ? `${midiToNoteWithOctave(midi, preferFlats)} · ${info.degreeLabel} · fret ${fret} · Color Target: ${colorTarget.cue}`
+                              : `${midiToNoteWithOctave(midi, preferFlats)} · ${info.degreeLabel} · fret ${fret}`
+                          }
                           className="group flex h-full w-full items-center justify-center focus:outline-none touch-manipulation"
                         >
                           <span
                             style={{
                               width: markerSizePx,
                               height: markerSizePx,
-                              borderColor: isGlowing
-                                ? "#ffffff"
-                                : mirrorGlow
-                                  ? "#fbbf24"
-                                  : markerStyle.borderColor,
-                              backgroundColor: isGlowing
-                                ? "rgba(255,255,255,0.22)"
-                                : mirrorGlow
-                                  ? "rgba(251, 191, 36, 0.28)"
-                                  : markerStyle.backgroundColor,
+                              borderColor: isRiffLead
+                                ? "#22d3ee"
+                                : isRiffHarmony
+                                  ? "#e879f9"
+                                  : isGlowing
+                                    ? "#ffffff"
+                                    : mirrorGlow
+                                      ? "#fbbf24"
+                                      : markerStyle.borderColor,
+                              backgroundColor: isRiffLead
+                                ? "rgba(34, 211, 238, 0.34)"
+                                : isRiffHarmony
+                                  ? "rgba(232, 121, 249, 0.34)"
+                                  : isGlowing
+                                    ? "rgba(255,255,255,0.22)"
+                                    : mirrorGlow
+                                      ? "rgba(251, 191, 36, 0.28)"
+                                      : markerStyle.backgroundColor,
                               borderWidth:
-                                isGlowing || mirrorGlow
+                                isRiffLead ||
+                                isRiffHarmony ||
+                                isGlowing ||
+                                mirrorGlow
                                   ? 2.5
                                   : markerStyle.borderWidth,
-                              color: isGlowing
-                                ? "#ffffff"
-                                : mirrorGlow
-                                  ? "#fef3c7"
-                                  : markerStyle.textColor,
+                              color:
+                                isRiffLead || isRiffHarmony || isGlowing
+                                  ? "#ffffff"
+                                  : mirrorGlow
+                                    ? "#fef3c7"
+                                    : markerStyle.textColor,
                               opacity:
-                                isGlowing || mirrorGlow
+                                isRiffLead ||
+                                isRiffHarmony ||
+                                isGlowing ||
+                                mirrorGlow
                                   ? 1
                                   : markerStyle.opacity,
                             }}
                             className={`inline-flex items-center justify-center border-solid text-[11px] font-bold leading-none transition-transform duration-150 group-hover:scale-110 group-active:scale-95 ${shapeClass} ${
-                              isGlowing
-                                ? "ring-2 ring-white/80 shadow-[0_0_16px_rgba(255,255,255,0.85)] scale-110"
-                                : mirrorGlow
-                                  ? "ring-2 ring-amber-400/80 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
-                                  : ""
+                              isRiffLead
+                                ? "ring-2 ring-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.85)] scale-110"
+                                : isRiffHarmony
+                                  ? "ring-2 ring-fuchsia-300 shadow-[0_0_16px_rgba(232,121,249,0.85)] scale-110"
+                                  : isGlowing
+                                    ? "ring-2 ring-white/80 shadow-[0_0_16px_rgba(255,255,255,0.85)] scale-110"
+                                    : mirrorGlow
+                                      ? "ring-2 ring-amber-400/80 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
+                                      : colorTarget
+                                        ? "ring-2 ring-rose-400/70 shadow-[0_0_12px_rgba(251,113,133,0.45)]"
+                                        : ""
                             }`}
                           >
                             {labelText}

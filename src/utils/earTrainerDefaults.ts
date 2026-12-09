@@ -1,5 +1,6 @@
 import type { PitchClass } from "../types/scalePlayer";
 import type {
+  CommutePersistedState,
   DegreeStatRecord,
   DroneMode,
   EarTrainerInstrument,
@@ -65,6 +66,31 @@ export function createEmptyModeBucket(): ModeStatBucket {
   };
 }
 
+export function createDefaultCommuteState(): CommutePersistedState {
+  return {
+    missionsCompleted: 0,
+    vizSprintsCompleted: 0,
+    bestRhythmLockStreak: 0,
+    bestRhythmTightPct: 0,
+    totalFingerTapReps: 0,
+    bestFingerTapBpm: 0,
+  };
+}
+
+export function sanitizeCommuteState(raw: unknown): CommutePersistedState {
+  const base = createDefaultCommuteState();
+  if (!raw || typeof raw !== "object") return base;
+  const obj = raw as Record<string, unknown>;
+  return {
+    missionsCompleted: Math.round(clamp(obj.missionsCompleted, 0, 100000, 0)),
+    vizSprintsCompleted: Math.round(clamp(obj.vizSprintsCompleted, 0, 100000, 0)),
+    bestRhythmLockStreak: Math.round(clamp(obj.bestRhythmLockStreak, 0, 10000, 0)),
+    bestRhythmTightPct: Math.round(clamp(obj.bestRhythmTightPct, 0, 100, 0)),
+    totalFingerTapReps: Math.round(clamp(obj.totalFingerTapReps, 0, 1000000, 0)),
+    bestFingerTapBpm: Math.round(clamp(obj.bestFingerTapBpm, 0, 320, 0)),
+  };
+}
+
 export function createDefaultEarTrainerState(): EarTrainerPersistedState {
   return {
     schemaVersion: 1,
@@ -87,6 +113,7 @@ export function createDefaultEarTrainerState(): EarTrainerPersistedState {
     pocketPromptsHeard: 0,
     recentSessions: [],
     noteTrainer: createDefaultNoteTrainerState(),
+    commute: createDefaultCommuteState(),
   };
 }
 
@@ -359,5 +386,6 @@ export function sanitizeEarTrainerState(
     ),
     recentSessions,
     noteTrainer: sanitizeNoteTrainerState(obj.noteTrainer),
+    commute: sanitizeCommuteState(obj.commute),
   };
 }

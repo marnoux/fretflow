@@ -650,8 +650,10 @@ function AuthenticatedApp() {
   const riffCaptureNode = (
     <RiffCaptureBar
       clips={state.riffClips}
+      scratchpads={state.preferences.riffScratchpads ?? []}
       projects={state.projects}
       activeProject={activeProject}
+      masterVolume={state.preferences.masterVolume}
       isSupported={recorder.isSupported}
       isRecording={recorder.isRecording}
       recordingSeconds={recorder.recordingSeconds}
@@ -665,6 +667,27 @@ function AuthenticatedApp() {
       onDeleteClip={(clipId) => void recorder.removeClip(clipId)}
       onRenameClip={(id, label) =>
         dispatch({ type: "RENAME_RIFF_CLIP", id, label })
+      }
+      onSaveScratchpad={(note) =>
+        dispatch({
+          type: "UPDATE_PREFERENCES",
+          payload: {
+            riffScratchpads: [
+              note,
+              ...(state.preferences.riffScratchpads ?? []),
+            ].slice(0, 24),
+          },
+        })
+      }
+      onDeleteScratchpad={(noteId) =>
+        dispatch({
+          type: "UPDATE_PREFERENCES",
+          payload: {
+            riffScratchpads: (state.preferences.riffScratchpads ?? []).filter(
+              (n) => n.id !== noteId,
+            ),
+          },
+        })
       }
     />
   );

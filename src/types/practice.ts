@@ -63,6 +63,16 @@ export interface RiffClipMetadata {
   remoteAudioFile?: string;
 }
 
+export interface RiffScratchpadNote {
+  id: string;
+  title: string;
+  tokens: string[]; // e.g. ["0", "Chug", "6", "0", "1", "Bend"]
+  bpm: number;
+  projectId: string | null;
+  linkedClipId?: string | null;
+  createdAt: string;
+}
+
 export interface UserPreferences {
   defaultSprintMinutes: number; // Default: 10
   hyperfocusCheckInMinutes: number; // Default: 35 (0 = disabled)
@@ -70,6 +80,8 @@ export interface UserPreferences {
   bpmLadderRepsRequired: number; // Default: 3
   preferredTempoMode: TempoMode; // Default: 'groove'
   masterVolume: number; // 0.0 to 1.0
+  /** Quick Riff Scratchpad fret/technique ideas (zero-migration JSON sync) */
+  riffScratchpads?: RiffScratchpadNote[];
 }
 
 export interface PracticeAppState {

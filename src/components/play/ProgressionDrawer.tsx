@@ -3,6 +3,7 @@ import {
   Check,
   ChevronLeft,
   Copy,
+  Flame,
   Pencil,
   Plus,
   Shuffle,
@@ -11,13 +12,19 @@ import {
 import type {
   CustomProgression,
   DiatonicChord,
+  PitchClass,
   ProgressionPreset,
   ScaleDefinition,
 } from "../../types/scalePlayer";
-import { formatProgressionRomans } from "../../utils/musicTheory";
+import {
+  DROP_A_BARRE_PROGRESSIONS,
+  formatPitchClass,
+  formatProgressionRomans,
+} from "../../utils/musicTheory";
 
 interface ProgressionDrawerProps {
   isOpen: boolean;
+  rootPc: PitchClass;
   mainScale: ScaleDefinition;
   diatonicChords: DiatonicChord[];
   suggestedProgressions: ProgressionPreset[];
@@ -25,6 +32,7 @@ interface ProgressionDrawerProps {
   activeProgressionId: string;
   onClose: () => void;
   onSelectProgression: (id: string, autoStart?: boolean) => void;
+  onSelectDropABarrePreset: (preset: ProgressionPreset) => void;
   onSelectAuto: () => void;
   onNewCustom: () => void;
   onEditCustom: (prog: CustomProgression) => void;
@@ -34,6 +42,7 @@ interface ProgressionDrawerProps {
 
 export function ProgressionDrawer({
   isOpen,
+  rootPc,
   mainScale,
   diatonicChords,
   suggestedProgressions,
@@ -41,6 +50,7 @@ export function ProgressionDrawer({
   activeProgressionId,
   onClose,
   onSelectProgression,
+  onSelectDropABarrePreset,
   onSelectAuto,
   onNewCustom,
   onEditCustom,
@@ -182,6 +192,86 @@ export function ProgressionDrawer({
                 })}
               </div>
             )}
+          </section>
+
+          {/* Drop A 1-Finger Power Chord Barre Progressions (7–6–5) */}
+          <section className="space-y-2.5">
+            <div className="flex items-center gap-1.5">
+              <Flame
+                className="h-3.5 w-3.5 text-amber-400 shrink-0"
+                aria-hidden="true"
+              />
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-300">
+                Drop A 1-Finger Barre (Strings 7–6–5)
+              </h3>
+            </div>
+            <div className="space-y-1.5">
+              {DROP_A_BARRE_PROGRESSIONS.map((preset) => {
+                const selected = activeProgressionId === preset.id;
+                const chordSummary = (preset.barreFrets ?? [])
+                  .map(
+                    (f) =>
+                      `${formatPitchClass((((rootPc + f) % 12) + 12) % 12 as PitchClass, true)}5`,
+                  )
+                  .join(" → ");
+                return (
+                  <div
+                    key={preset.id}
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 transition-colors ${
+                      selected
+                        ? "border-amber-400/70 bg-amber-400/10"
+                        : "border-zinc-800/90 bg-zinc-900/70 hover:border-amber-400/40"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectDropABarrePreset(preset);
+                        onClose();
+                      }}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`text-sm font-semibold ${
+                            selected ? "text-amber-200" : "text-zinc-100"
+                          }`}
+                        >
+                          {preset.name}
+                        </span>
+                        {preset.moodTag && (
+                          <span className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                            {preset.moodTag}
+                          </span>
+                        )}
+                        {selected && (
+                          <Check
+                            className="h-3.5 w-3.5 text-amber-400 shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </div>
+                      <p className="mt-1 font-mono text-xs text-zinc-300">
+                        {preset.romanLabel}
+                        <span className="ml-2 text-zinc-500">
+                          ({chordSummary})
+                        </span>
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => onEditCopyOfPreset(preset)}
+                      aria-label={`Edit a copy of ${preset.name}`}
+                      title={`Edit a copy of ${preset.name}`}
+                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-100"
+                    >
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
           </section>
 
           {/* Suggested for active scale */}

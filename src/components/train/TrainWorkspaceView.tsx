@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Ear, Guitar } from "lucide-react";
+import { Ear, Guitar, TrainFront } from "lucide-react";
 import type { PitchClass } from "../../types/scalePlayer";
 import { EarTrainerView } from "./EarTrainerView";
 import { NoteTrainerView } from "./NoteTrainerView";
+import { CommuteWorkspaceView } from "./CommuteWorkspaceView";
 
-export type TrainToolId = "ear" | "notes";
+export type TrainToolId = "ear" | "notes" | "commute";
 
 interface TrainWorkspaceViewProps {
   isActive: boolean;
@@ -31,6 +32,7 @@ export function TrainWorkspaceView({
   const [activeTool, setActiveTool] = useState<TrainToolId>("ear");
   const [earAudioActive, setEarAudioActive] = useState(false);
   const [noteAudioActive, setNoteAudioActive] = useState(false);
+  const [commuteAudioActive, setCommuteAudioActive] = useState(false);
 
   // Switch directly to Note Trainer when launched from a 60s Note Hunt constraint
   useEffect(() => {
@@ -40,8 +42,16 @@ export function TrainWorkspaceView({
   }, [noteHuntLaunchRequest]);
 
   useEffect(() => {
-    onAudioActiveChange?.(isActive && (earAudioActive || noteAudioActive));
-  }, [isActive, earAudioActive, noteAudioActive, onAudioActiveChange]);
+    onAudioActiveChange?.(
+      isActive && (earAudioActive || noteAudioActive || commuteAudioActive),
+    );
+  }, [
+    isActive,
+    earAudioActive,
+    noteAudioActive,
+    commuteAudioActive,
+    onAudioActiveChange,
+  ]);
 
   const handleLogEar = useCallback(
     (payload: { section: string; durationSeconds: number; note?: string }) => {
@@ -94,7 +104,7 @@ export function TrainWorkspaceView({
             type="button"
             onClick={() => setActiveTool("notes")}
             aria-pressed={activeTool === "notes"}
-            className={`inline-flex h-9 items-center gap-2 rounded-xl px-4 text-xs font-semibold transition-all touch-manipulation ${
+            className={`inline-flex h-9 items-center gap-2 rounded-xl px-3.5 sm:px-4 text-xs font-semibold transition-all touch-manipulation ${
               activeTool === "notes"
                 ? "bg-zinc-800 text-sky-300 shadow-sm"
                 : "text-zinc-400 hover:text-zinc-100"
@@ -102,6 +112,20 @@ export function TrainWorkspaceView({
           >
             <Guitar className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Note Trainer</span>
+          </button>
+          <button
+            id="train-tool-commute"
+            type="button"
+            onClick={() => setActiveTool("commute")}
+            aria-pressed={activeTool === "commute"}
+            className={`inline-flex h-9 items-center gap-2 rounded-xl px-3.5 sm:px-4 text-xs font-semibold transition-all touch-manipulation ${
+              activeTool === "commute"
+                ? "bg-zinc-800 text-amber-300 shadow-sm"
+                : "text-zinc-400 hover:text-zinc-100"
+            }`}
+          >
+            <TrainFront className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Commute</span>
           </button>
         </nav>
       </div>
@@ -114,7 +138,7 @@ export function TrainWorkspaceView({
           onAudioActiveChange={setEarAudioActive}
           onLogEarTrainingSession={handleLogEar}
         />
-      ) : (
+      ) : activeTool === "notes" ? (
         <NoteTrainerView
           isActive={isActive && activeTool === "notes"}
           disableShortcuts={disableShortcuts}
@@ -122,6 +146,13 @@ export function TrainWorkspaceView({
           initialHuntRequest={noteHuntLaunchRequest}
           onAudioActiveChange={setNoteAudioActive}
           onLogNoteTrainingSession={handleLogNotes}
+        />
+      ) : (
+        <CommuteWorkspaceView
+          isActive={isActive && activeTool === "commute"}
+          globalMasterVolume={globalMasterVolume}
+          onAudioActiveChange={setCommuteAudioActive}
+          onLogTrainingSession={onLogTrainingSession}
         />
       )}
     </div>

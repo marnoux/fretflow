@@ -17,6 +17,10 @@ import type {
 } from "../types/scalePlayer";
 import { PLAY_TIME_SIGNATURES, SCALE_BY_ID } from "./musicTheory";
 import { createDefaultTuningConfig } from "./tunings";
+import {
+  createDefaultRiffLabState,
+  sanitizeRiffLabState,
+} from "./riffSequencerEngine";
 
 export const SCALE_PLAYER_STORAGE_KEY = "fretflow_scale_player_v1" as const;
 export const SCALE_PLAYER_SCHEMA_VERSION = 2 as const;
@@ -80,7 +84,9 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
       islandLowerStringIdx: 0,
       islandStartFret: 5,
       chunkAnchorFret: 5,
+      showColorTargets: false,
     },
+    riffLab: createDefaultRiffLabState(),
     hasDismissedStartTip: false,
   };
 }
@@ -100,7 +106,12 @@ const VALID_LABELS = new Set<FretboardLabelMode>([
   "frets",
 ]);
 const VALID_TARGETS = new Set<TargetDegree>(["1", "3", "5", "7"]);
-const VALID_VOICINGS = new Set<ChordVoicing>(["drone", "triad", "seventh"]);
+const VALID_VOICINGS = new Set<ChordVoicing>([
+  "drone",
+  "power",
+  "triad",
+  "seventh",
+]);
 const VALID_BASS = new Set(["none", "static", "follow"]);
 const VALID_BEAT_SOUNDS = new Set<BeatSoundMode>([
   "click",
@@ -362,7 +373,9 @@ export function sanitizeScalePlayerState(
           defaults.display.chunkAnchorFret,
         ),
       ),
+      showColorTargets: Boolean(rawDisplay.showColorTargets),
     },
+    riffLab: sanitizeRiffLabState(obj.riffLab),
     hasDismissedStartTip: Boolean(obj.hasDismissedStartTip),
   };
 }

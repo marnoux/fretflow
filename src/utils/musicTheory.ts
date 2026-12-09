@@ -864,6 +864,15 @@ export function shouldUseFlats(rootPc: PitchClass, scale: ScaleDefinition): bool
   ) {
     return true;
   }
+  // A Phrygian / A Locrian (root A with ♭2 and no C♯/G♯) spell ♭2 cleanly as B♭
+  if (
+    rootPc === 9 &&
+    scale.intervals.includes(1) &&
+    !scale.intervals.includes(4) &&
+    !scale.intervals.includes(11)
+  ) {
+    return true;
+  }
   return false;
 }
 
@@ -1188,7 +1197,8 @@ export function buildDiatonicChords(
     if (voicing === "drone" || voicing === "bass") {
       activeIntervals = [0];
     } else if (voicing === "power") {
-      activeIntervals = [0, fifthInt];
+      // 1-finger Drop barre power chord is always pure Root + Perfect 5th
+      activeIntervals = [0, 7];
     } else if (voicing === "seventh") {
       activeIntervals = [0, thirdInt, fifthInt, seventhInt];
     } else {
@@ -1309,10 +1319,82 @@ export function resolveCustomStepChord(
 }
 
 /**
+ * Builds a 1-finger Drop A power chord (Root + P5 + Octave across strings 7–6–5)
+ * for any barre fret offset (including chromatic tritone frets like 6 in Dissonant Breakdown).
+ */
+export function buildDropAPowerChord(
+  rootPc: PitchClass,
+  barreFret: number,
+  preferFlats = true,
+  degreeIndex = -1,
+): DiatonicChord {
+  const rootName = formatPitchClass(rootPc, preferFlats);
+  const fifthPc = ((rootPc + 7) % 12) as PitchClass;
+  const fifthName = formatPitchClass(fifthPc, preferFlats);
+  const bassMidi = rootPc >= 9 ? 24 + rootPc : 36 + rootPc; // A1(33)..G#2(44)
+  return {
+    degreeIndex,
+    roman: `Fret ${barreFret}`,
+    rootPc,
+    rootName,
+    symbol: `${rootName}5`,
+    suffix: "5",
+    quality: "power",
+    pitchClasses: [rootPc, fifthPc],
+    fullArpeggioPcs: {
+      root: rootPc,
+      third: null,
+      fifth: fifthPc,
+      seventh: null,
+    },
+    noteNames: [rootName, fifthName],
+    voicedMidi: [bassMidi, bassMidi + 7, bassMidi + 12],
+    bassMidi,
+  };
+}
+
+/**
+ * Clickable 1-finger Drop A power chord progressions across strings 7–6–5.
+ */
+export const DROP_A_BARRE_PROGRESSIONS: readonly ProgressionPreset[] = [
+  {
+    id: "drop-a-epic-minor",
+    name: "Epic Minor Barre",
+    degrees: [0, 5, 6, 4],
+    barreFrets: [0, 8, 10, 7],
+    romanLabel: "0 → 8 → 10 → 7",
+    moodTag: "Epic · Melodeath",
+    recommendedScaleId: "aeolian",
+    family: "drop-a-barre",
+  },
+  {
+    id: "drop-a-crushing-phrygian",
+    name: "Crushing Phrygian",
+    degrees: [0, 1, 2, 1],
+    barreFrets: [0, 1, 3, 1],
+    romanLabel: "0 → 1 → 3 → 1",
+    moodTag: "Crushing · Djent",
+    recommendedScaleId: "phrygian",
+    family: "drop-a-barre",
+  },
+  {
+    id: "drop-a-dissonant-breakdown",
+    name: "Dissonant Breakdown",
+    degrees: [0, 0, 1, 0],
+    barreFrets: [0, 6, 1, 0],
+    romanLabel: "0 → 6 → 1 → 0",
+    moodTag: "Tritone · Breakdown",
+    recommendedScaleId: "phrygian",
+    family: "drop-a-barre",
+  },
+] as const;
+
+/**
  * Suggested progressions per scale family.
  * For Major/Ionian, matches all 8 upScale presets verbatim!
  */
 export const PROGRESSION_PRESETS: readonly ProgressionPreset[] = [
+  ...DROP_A_BARRE_PROGRESSIONS,
   // Major / Ionian / Lydian (exact 8 from upScale)
   {
     id: "one-five",
@@ -1824,27 +1906,42 @@ export function createCustomProgressionFromPreset(
   barsPerChord: number,
   scaleId: string,
   voicing: ChordVoicing,
+  rootPc: PitchClass = 9,
 ): CustomProgression {
   const spec = TIME_SIGNATURE_SPECS[timeSignature];
   const beatsPerChord = Math.max(1, barsPerChord * spec.beatsPerBar);
   const chordType: CustomChordType =
-    voicing === "drone" ? "bass" : voicing === "seventh" ? "seventh" : "triad";
+    voicing === "drone"
+      ? "bass"
+      : voicing === "power"
+        ? "power"
+        : voicing === "seventh"
+          ? "seventh"
+          : "triad";
   const now = new Date().toISOString();
 
-  const steps: CustomProgressionStep[] = preset.degrees.map((deg, idx) => ({
-    id: `step_${Date.now().toString(36)}_${idx}`,
-    durationBeats: beatsPerChord,
-    source: "in-scale",
-    borrowedScaleId: scaleId,
-    degreeIndex: deg,
-    chordType,
-  }));
+  const steps: CustomProgressionStep[] = preset.barreFrets
+    ? preset.barreFrets.map((fret, idx) => ({
+        id: `step_${Date.now().toString(36)}_${idx}`,
+        durationBeats: beatsPerChord,
+        source: "any",
+        anyRootPc: (((rootPc + fret) % 12) + 12) % 12 as PitchClass,
+        anyQuality: "power",
+      }))
+    : preset.degrees.map((deg, idx) => ({
+        id: `step_${Date.now().toString(36)}_${idx}`,
+        durationBeats: beatsPerChord,
+        source: "in-scale",
+        borrowedScaleId: scaleId,
+        degreeIndex: deg,
+        chordType,
+      }));
 
   return {
     id: `cprog_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
     name: `${preset.name} (Copy)`,
     timeSignature,
-    loopBars: Math.max(1, preset.degrees.length * barsPerChord),
+    loopBars: Math.max(1, steps.length * barsPerChord),
     steps,
     createdAt: now,
     updatedAt: now,

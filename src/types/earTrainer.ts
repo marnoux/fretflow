@@ -132,6 +132,15 @@ export interface TrainingSessionRecord {
   createdAt: string;
 }
 
+export interface CommutePersistedState {
+  missionsCompleted: number;
+  vizSprintsCompleted: number;
+  bestRhythmLockStreak: number;
+  bestRhythmTightPct: number;
+  totalFingerTapReps: number;
+  bestFingerTapBpm: number;
+}
+
 export interface EarTrainerPersistedState {
   schemaVersion: 1;
   settings: EarTrainerSettings;
@@ -147,4 +156,6 @@ export interface EarTrainerPersistedState {
   recentSessions: TrainingSessionRecord[];
   /** Fretboard Note Trainer persisted state & per-string/per-note mastery */
   noteTrainer?: NoteTrainerPersistedState;
+  /** Away-from-guitar Commute Companion persisted progress */
+  commute?: CommutePersistedState;
 }

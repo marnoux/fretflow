@@ -116,6 +116,211 @@ export interface DropMirrorPair {
  * (e.g., 7-string Drop A links 7th string A1 [idx 0] and 5th string A2 [idx 2];
  * 6-string Drop D links 6th string D2 [idx 0] and 4th string D3 [idx 2]).
  */
+export function hasDropPowerBarreTuning(tuning: TuningConfig): boolean {
+  const { midiNotes } = tuning;
+  return (
+    midiNotes.length >= 3 &&
+    midiNotes[1] - midiNotes[0] === 7 &&
+    midiNotes[2] - midiNotes[0] === 12
+  );
+}
+
+/**
+ * Computes the 1-finger barre fret (0..11) across the lowest 3 drop strings (7-6-5 in Drop A)
+ * for a given chord root pitch class.
+ */
+export function getDropBarreFretForPitchClass(
+  chordRootPc: PitchClass,
+  tuning: TuningConfig,
+): number {
+  const openPc = midiToPitchClass(tuning.midiNotes[0] ?? 33);
+  return ((chordRootPc - openPc) % 12 + 12) % 12;
+}
+
+export interface ScaleColorTarget {
+  semitone: number;
+  pitchClass: PitchClass;
+  noteName: string;
+  degreeLabel: string;
+  resolvesToSemitone: number;
+  resolvesToPc: PitchClass;
+  resolvesToName: string;
+  cue: string;
+  shortBadge: string;
+}
+
+const SEMITONE_DEGREE_SHORT: Record<number, string> = {
+  0: "1",
+  1: "♭2",
+  2: "2",
+  3: "♭3",
+  4: "3",
+  5: "4",
+  6: "♭5",
+  7: "5",
+  8: "♭6",
+  9: "6",
+  10: "♭7",
+  11: "7",
+};
+
+/**
+ * Returns the expressive tension ("color-note") targets & resolution anchors for any active scale.
+ * Uses curated Drop A Metal metadata first, with smart diatonic fallback for all 53 scales.
+ */
+export function getScaleColorTargets(
+  rootPc: PitchClass,
+  scale: ScaleDefinition,
+): ScaleColorTarget[] {
+  const preferFlats = shouldUseFlats(rootPc, scale);
+  const core = DROP_A_CORE_BY_ID.get(scale.id);
+
+  const rawTargets: readonly {
+    semitone: number;
+    resolvesTo: number;
+    cue: string;
+  }[] = core?.colorIntervals ?? (() => {
+    const out: { semitone: number; resolvesTo: number; cue: string }[] = [];
+    const set = new Set(scale.intervals);
+    if (set.has(1)) {
+      out.push({ semitone: 1, resolvesTo: 0, cue: "♭2 half-step crush into 1" });
+    }
+    if (set.has(11)) {
+      out.push({ semitone: 11, resolvesTo: 0, cue: "Major 7 leading-tone pull up into 1" });
+    }
+    if (set.has(6)) {
+      out.push({
+        semitone: 6,
+        resolvesTo: set.has(7) ? 7 : 5,
+        cue: set.has(7) ? "♯4/♭5 tritone bite into 5" : "♭5 tritone snarl into 4",
+      });
+    }
+    if (set.has(8)) {
+      out.push({ semitone: 8, resolvesTo: 7, cue: "♭6 dark tension pull to 5" });
+    }
+    if (out.length === 0 && set.has(9)) {
+      out.push({ semitone: 9, resolvesTo: 7, cue: "Major 6 bright lift over 5" });
+    }
+    if (out.length === 0 && set.has(3)) {
+      out.push({ semitone: 3, resolvesTo: 0, cue: "♭3 minor emotional anchor" });
+    }
+    if (out.length === 0 && set.has(4)) {
+      out.push({ semitone: 4, resolvesTo: 5, cue: "Major 3 soaring lift" });
+    }
+    return out.slice(0, 2);
+  })();
+
+  return rawTargets.map((item) => {
+    const pitchClass = ((rootPc + item.semitone) % 12) as PitchClass;
+    const resolvesToPc = ((rootPc + item.resolvesTo) % 12) as PitchClass;
+    // Spell flat color degrees (♭2, ♭5 in blues, ♭6) with flats even in hybrid scales like A Phrygian Dominant (B♭ + C♯)
+    const isSharpRoot = rootPc === 1 || rootPc === 6;
+    const targetPrefersFlats =
+      item.semitone === 1 ||
+      (item.semitone === 6 && !scale.intervals.includes(4)) ||
+      item.semitone === 8
+        ? !isSharpRoot
+        : item.semitone === 4 || item.semitone === 11
+          ? preferFlats && rootPc !== 9
+          : preferFlats;
+    const noteName = formatPitchClass(pitchClass, targetPrefersFlats);
+    const resolvesToName = formatPitchClass(resolvesToPc, preferFlats);
+    const degreeLabel = SEMITONE_DEGREE_SHORT[item.semitone] ?? String(item.semitone);
+    const arrow =
+      item.resolvesTo === 0 && item.semitone >= 10
+        ? "↑"
+        : item.resolvesTo < item.semitone
+          ? "↓"
+          : "→";
+    return {
+      semitone: item.semitone,
+      pitchClass,
+      noteName,
+      degreeLabel,
+      resolvesToSemitone: item.resolvesTo,
+      resolvesToPc,
+      resolvesToName,
+      cue: item.cue,
+      shortBadge: `${degreeLabel}${arrow}`,
+    };
+  });
+}
+
+export interface SoloPhrasePrompt {
+  id: string;
+  title: string;
+  category: "register" | "space" | "octave-drop" | "color-note";
+  instruction: string;
+  microTip: string;
+  /** Optional 2-string island preset (lowerStringIdx, startFret) to jump right in */
+  suggestedIsland?: {
+    lowerStringIdx: number;
+    startFret: number;
+    buttonLabel: string;
+  };
+}
+
+export const SOLO_PHRASE_PROMPTS: readonly SoloPhrasePrompt[] = [
+  {
+    id: "mid-register-launch",
+    title: "Middle-Register Launch",
+    category: "register",
+    instruction:
+      "Start every solo phrase on strings 3 & 4 (G & D) before climbing higher — avoid camping on the high E string.",
+    microTip: "Thick vocal mids cut through a high-gain rhythm mix.",
+    suggestedIsland: {
+      lowerStringIdx: 3, // Strings 4 (D) & 3 (G) on 7-string Drop A
+      startFret: 5,
+      buttonLabel: "Focus Str 4–3",
+    },
+  },
+  {
+    id: "seventh-octave-drop",
+    title: "7th-String Octave Drop",
+    category: "octave-drop",
+    instruction:
+      "Sing a 4-note phrase in the middle register, pause 0.5s, then slam the exact same target note an octave down on the 7th string.",
+    microTip: "Use your 5th-to-7th mirror frets to nail the drop without thinking.",
+  },
+  {
+    id: "half-second-rest",
+    title: "Mandatory 0.5s Breath Rule",
+    category: "space",
+    instruction:
+      "Play a 3-to-5 note burst, then mute the strings dead silent for at least a half-second before answering.",
+    microTip: "Silence under high gain makes the next bend hit twice as hard.",
+  },
+  {
+    id: "color-note-bend",
+    title: "Color-Note Bend & Resolve",
+    category: "color-note",
+    instruction:
+      "Hold the pulsing color note for two beats, feel it clash against the backing, then bend or slide straight into its resolution note.",
+    microTip: "Add slow, wide vibrato only after you arrive on the target.",
+  },
+  {
+    id: "two-string-story",
+    title: "2-String Melodic Climb",
+    category: "register",
+    instruction:
+      "Build an entire 4-bar solo using only strings 3 & 2 — slide horizontally instead of running vertical boxes.",
+    microTip: "Sliding along two strings unlocks vocal phrasing instantly.",
+    suggestedIsland: {
+      lowerStringIdx: 4, // Strings 3 (G) & 2 (B) on 7-string Drop A
+      startFret: 5,
+      buttonLabel: "Focus Str 3–2",
+    },
+  },
+  {
+    id: "call-response-low-high",
+    title: "Chug Call, Lead Response",
+    category: "octave-drop",
+    instruction:
+      "Bar 1: palm-mute a rhythmic motif on the 7th string. Bar 2: answer with a soaring sustain on strings 3–1, then leave space.",
+    microTip: "Treat your 7-string like a rhythm guitarist and lead singer trading bars.",
+  },
+] as const;
+
 export function getDropMirrorPair(tuning: TuningConfig): DropMirrorPair | null {
   const { midiNotes, stringCount } = tuning;
   if (midiNotes.length < 3) {

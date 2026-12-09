@@ -33,6 +33,7 @@ import {
   createDefaultEarTrainerState,
   sanitizeEarTrainerState,
 } from "../utils/earTrainerDefaults";
+import { sanitizeRiffScratchpads } from "../utils/riffScratchpad";
 import {
   readSafeLocalStorage,
   writeSafeLocalStorage,
@@ -155,6 +156,7 @@ export function sanitizePracticeState(raw: unknown): PracticeAppState | null {
       1,
       DEFAULT_PREFERENCES.masterVolume,
     ),
+    riffScratchpads: sanitizeRiffScratchpads(rawPrefs.riffScratchpads),
   };
 
   let pinnedCount = 0;

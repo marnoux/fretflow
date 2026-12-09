@@ -19,11 +19,15 @@ import type {
   MixerState,
   PitchClass,
   ProgressionPreset,
+  RiffLabState,
+  RiffStep,
 } from "../../types/scalePlayer";
 import {
+  DROP_A_BARRE_PROGRESSIONS,
   SCALES,
   TIME_SIGNATURE_SPECS,
   buildDiatonicChords,
+  buildDropAPowerChord,
   createBlankCustomProgression,
   createCustomProgressionFromPreset,
   formatRootName,
@@ -35,6 +39,10 @@ import {
 } from "../../utils/musicTheory";
 import { getTuningLabel } from "../../utils/tunings";
 import { isMetalGrooveId } from "../../utils/metalGrooves";
+import {
+  RiffSequencerEngine,
+  type ActiveRiffHighlight,
+} from "../../utils/riffSequencerEngine";
 import { DEFAULT_MIXER_STATE } from "../../utils/scalePlayerDefaults";
 import { usePractice } from "../../context/PracticeContext";
 import {
@@ -43,6 +51,8 @@ import {
 } from "../../hooks/useScalePlayerAudio";
 import { Fretboard } from "./Fretboard";
 import { FretboardFocusBar } from "./FretboardFocusBar";
+import { RiffSandboxPanel } from "./RiffSandboxPanel";
+import { SoloCoachStrip } from "./SoloCoachStrip";
 import { ChordDeck } from "./ChordDeck";
 import { ScaleSelectorDrawer } from "./ScaleSelectorDrawer";
 import { JamScalesDialog } from "./JamScalesDialog";
@@ -89,7 +99,7 @@ export function ScalePlayerView({
   const [activePlaybackChord, setActivePlaybackChord] =
     useState<DiatonicChord | null>(null);
 
-  // Drawers / Popovers / Modals
+  // Drawers / Popovers / Modals / Sandboxes
   const [isScaleDrawerOpen, setIsScaleDrawerOpen] = useState(false);
   const [isJamDialogOpen, setIsJamDialogOpen] = useState(false);
   const [isViewPopoverOpen, setIsViewPopoverOpen] = useState(false);
@@ -99,6 +109,15 @@ export function ScalePlayerView({
   const [isMixerOpen, setIsMixerOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isPlaySettingsOpen, setIsPlaySettingsOpen] = useState(false);
+  const [isRiffLabOpen, setIsRiffLabOpen] = useState(false);
+  const [isSoloCoachOpen, setIsSoloCoachOpen] = useState(false);
+
+  // Riff Sequencer transient state
+  const [isRiffPlaying, setIsRiffPlaying] = useState(false);
+  const [activeRiffHighlight, setActiveRiffHighlight] =
+    useState<ActiveRiffHighlight | null>(null);
+  const riffEngineRef = useRef<RiffSequencerEngine | null>(null);
+  const colorResolutionTimerRef = useRef<number | null>(null);
 
   // Custom progression editor state
   const [editingCustomProg, setEditingCustomProg] =
@@ -204,6 +223,20 @@ export function ScalePlayerView({
 
     if (activePresetProgression && diatonicChords.length > 0) {
       const beatsPerChord = Math.max(1, state.barsPerChord * spec.beatsPerBar);
+      if (
+        activePresetProgression.barreFrets &&
+        activePresetProgression.barreFrets.length > 0
+      ) {
+        return activePresetProgression.barreFrets.map((fret, idx) => {
+          const chordRootPc = (((state.rootPc + fret) % 12) + 12) % 12 as PitchClass;
+          return {
+            id: `${activePresetProgression.id}-${idx}`,
+            chord: buildDropAPowerChord(chordRootPc, fret, true, -1),
+            durationBeats: beatsPerChord,
+            startBeat: idx * beatsPerChord,
+          };
+        });
+      }
       return activePresetProgression.degrees.map((deg, idx) => {
         const safeDeg = deg % diatonicChords.length;
         return {
@@ -278,8 +311,126 @@ export function ScalePlayerView({
   });
 
   useEffect(() => {
-    onAudioActiveChange?.(audio.isAnyAudioPlaying);
-  }, [audio.isAnyAudioPlaying, onAudioActiveChange]);
+    onAudioActiveChange?.(audio.isAnyAudioPlaying || isRiffPlaying);
+  }, [audio.isAnyAudioPlaying, isRiffPlaying, onAudioActiveChange]);
+
+  // Keep RiffSequencerEngine synced with current Play state
+  useEffect(() => {
+    const cfg = {
+      bpm: state.bpm,
+      subdivision: state.riffLab.subdivision,
+      steps: state.riffLab.steps,
+      harmonizerEnabled: state.riffLab.harmonizerEnabled,
+      harmonyDirection: state.riffLab.harmonyDirection,
+      withDrums: state.riffLab.withDrums,
+      beatSound: state.beatSound,
+      rootPc: state.rootPc,
+      scale: activeFretboardScale,
+      tuning: state.tuning,
+      maxFrets: state.display.fretCount,
+      masterVolume: state.mixer.masterMuted ? 0 : globalMasterVolume,
+    };
+
+    if (!riffEngineRef.current) {
+      riffEngineRef.current = new RiffSequencerEngine(cfg, (hl) => {
+        setActiveRiffHighlight(hl);
+      });
+    } else {
+      riffEngineRef.current.updateConfig(cfg);
+    }
+  }, [
+    activeFretboardScale,
+    globalMasterVolume,
+    state.beatSound,
+    state.bpm,
+    state.display.fretCount,
+    state.mixer.masterMuted,
+    state.riffLab,
+    state.rootPc,
+    state.tuning,
+  ]);
+
+  // Stop riff engine when switching away from Play tab or unmounting
+  useEffect(() => {
+    if (!isActive && isRiffPlaying) {
+      riffEngineRef.current?.stop();
+      setIsRiffPlaying(false);
+      setActiveRiffHighlight(null);
+    }
+  }, [isActive, isRiffPlaying]);
+
+  useEffect(() => {
+    return () => {
+      if (colorResolutionTimerRef.current !== null) {
+        window.clearTimeout(colorResolutionTimerRef.current);
+      }
+      riffEngineRef.current?.dispose();
+      riffEngineRef.current = null;
+    };
+  }, []);
+
+  const stopRiffSequencer = useCallback(() => {
+    riffEngineRef.current?.stop();
+    setIsRiffPlaying(false);
+    setActiveRiffHighlight(null);
+  }, []);
+
+  const handleToggleRiffPlay = useCallback(() => {
+    if (isRiffPlaying) {
+      stopRiffSequencer();
+      return;
+    }
+    audio.stopAll();
+    riffEngineRef.current?.start();
+    setIsRiffPlaying(true);
+  }, [audio, isRiffPlaying, stopRiffSequencer]);
+
+  const handlePreviewRiffStep = useCallback((step: RiffStep) => {
+    riffEngineRef.current?.previewStep(step);
+  }, []);
+
+  const handleUpdateRiffLab = useCallback(
+    (updater: (prev: RiffLabState) => RiffLabState) => {
+      setState((prev) => ({
+        ...prev,
+        riffLab: updater(prev.riffLab),
+      }));
+    },
+    [],
+  );
+
+  const handleSelectDropABarrePreset = useCallback(
+    (preset: ProgressionPreset, autoPlay = false) => {
+      stopRiffSequencer();
+      setState((prev) => ({
+        ...prev,
+        voicing: "power",
+        activeProgressionId: preset.id,
+        targetDegree: prev.targetDegree === "7" ? "1" : prev.targetDegree,
+      }));
+      showToast(`Drop Barre: ${preset.name} (${preset.romanLabel})`);
+      if (autoPlay) {
+        window.setTimeout(() => {
+          audio.startProgression();
+        }, 25);
+      }
+    },
+    [audio, showToast, stopRiffSequencer],
+  );
+
+  const handleHearColorResolution = useCallback(
+    (tensionMidi: number, resolveMidi: number) => {
+      if (colorResolutionTimerRef.current !== null) {
+        window.clearTimeout(colorResolutionTimerRef.current);
+      }
+      audio.triggerFretNote(tensionMidi);
+      colorResolutionTimerRef.current = window.setTimeout(() => {
+        audio.triggerFretNote(resolveMidi);
+        colorResolutionTimerRef.current = null;
+      }, 480);
+    },
+    [audio],
+  );
 
   // Active chord driving the fretboard highlights
   const activeChord = useMemo(() => {
@@ -331,9 +482,13 @@ export function ScalePlayerView({
         const isCustom = prev.customProgressions.some(
           (p) => p.id === prev.activeProgressionId,
         );
+        const isDropBarre = DROP_A_BARRE_PROGRESSIONS.some(
+          (p) => p.id === prev.activeProgressionId,
+        );
         const keepProg =
           prev.activeProgressionId === "auto" ||
           isCustom ||
+          isDropBarre ||
           nextSuggested.some((p) => p.id === prev.activeProgressionId);
         return {
           ...prev,
@@ -359,8 +514,10 @@ export function ScalePlayerView({
         prev.voicing === "triad"
           ? "seventh"
           : prev.voicing === "seventh"
-            ? "drone"
-            : "triad";
+            ? "power"
+            : prev.voicing === "power"
+              ? "drone"
+              : "triad";
       return {
         ...prev,
         voicing: next,
@@ -590,7 +747,11 @@ export function ScalePlayerView({
 
       if (e.code === "Space" || e.key === "Enter") {
         e.preventDefault();
-        audio.toggleProgression();
+        if (isRiffPlaying) {
+          stopRiffSequencer();
+        } else {
+          audio.toggleProgression();
+        }
         return;
       }
 
@@ -616,6 +777,7 @@ export function ScalePlayerView({
 
       if (e.key === "0") {
         e.preventDefault();
+        stopRiffSequencer();
         audio.stopAll();
         return;
       }
@@ -684,6 +846,8 @@ export function ScalePlayerView({
     handleSelectChordPad,
     handleSurpriseMe,
     isActive,
+    isRiffPlaying,
+    stopRiffSequencer,
   ]);
 
   const rootDisplayName = formatRootName(state.rootPc, mainScale);
@@ -919,14 +1083,44 @@ export function ScalePlayerView({
           </div>
         </div>
 
-        {/* Drop A Mirror & Anti-Overload Focus Bar */}
+        {/* Drop A Mirror, Riff Lab, Solo Coach & Anti-Overload Focus Bar */}
         <FretboardFocusBar
           rootPc={state.rootPc}
           activeScale={activeFretboardScale}
           tuning={state.tuning}
           display={state.display}
+          isRiffLabOpen={isRiffLabOpen}
+          isRiffPlaying={isRiffPlaying}
+          isSoloCoachOpen={isSoloCoachOpen}
+          onToggleRiffLab={() => setIsRiffLabOpen((v) => !v)}
+          onToggleSoloCoach={() =>
+            setIsSoloCoachOpen((open) => {
+              const next = !open;
+              if (next && !state.display.showColorTargets) {
+                handleUpdateDisplay({ showColorTargets: true });
+              }
+              return next;
+            })
+          }
           onUpdateDisplay={handleUpdateDisplay}
         />
+
+        {/* Solo Phrase Prompts & Color-Note Targeter Coaching Strip */}
+        {isSoloCoachOpen && (
+          <SoloCoachStrip
+            rootPc={state.rootPc}
+            activeScale={activeFretboardScale}
+            tuning={state.tuning}
+            display={state.display}
+            bpm={state.bpm}
+            isBackingPlaying={
+              audio.isProgressionPlaying || audio.isBeatPlaying || isRiffPlaying
+            }
+            onUpdateDisplay={handleUpdateDisplay}
+            onHearColorResolution={handleHearColorResolution}
+            onClose={() => setIsSoloCoachOpen(false)}
+          />
+        )}
 
         {/* Interactive Multi-String Fretboard */}
         {activeChord && (
@@ -943,10 +1137,34 @@ export function ScalePlayerView({
             display={state.display}
             hearingMidi={audio.hearingMidi}
             flashedMidi={audio.flashedMidi}
+            activeRiffHighlight={activeRiffHighlight}
             onToggleNeckLock={() =>
               setState((prev) => ({ ...prev, neckLocked: !prev.neckLocked }))
             }
             onPlayFretNote={audio.triggerFretNote}
+          />
+        )}
+
+        {/* Pedal-Point Riff Builder + Diatonic 3rd Harmonizer + 1-Finger Barres */}
+        {isRiffLabOpen && (
+          <RiffSandboxPanel
+            riffLab={state.riffLab}
+            rootPc={state.rootPc}
+            activeScale={activeFretboardScale}
+            tuning={state.tuning}
+            maxFrets={state.display.fretCount}
+            bpm={state.bpm}
+            isPlaying={isRiffPlaying}
+            activeHighlight={activeRiffHighlight}
+            activeProgressionId={state.activeProgressionId}
+            onUpdateRiffLab={handleUpdateRiffLab}
+            onTogglePlay={handleToggleRiffPlay}
+            onPreviewStep={handlePreviewRiffStep}
+            onSelectDropABarrePreset={handleSelectDropABarrePreset}
+            onClose={() => {
+              stopRiffSequencer();
+              setIsRiffLabOpen(false);
+            }}
           />
         )}
 
@@ -956,6 +1174,7 @@ export function ScalePlayerView({
             diatonicChords={diatonicChords}
             selectedChordDegree={safeSelectedDegree}
             activeChord={activeChord}
+            tuning={state.tuning}
             isProgressionPlaying={audio.isProgressionPlaying}
             isAutoMode={isAutoMode}
             progressionSlots={progressionSlots}
@@ -969,10 +1188,19 @@ export function ScalePlayerView({
             isBeatPlaying={audio.isBeatPlaying}
             activeBeatInBar={audio.activeBeatInBar}
             showStartTip={state.display.showTips && !state.hasDismissedStartTip}
-            onSelectChordPad={(chord) => handleSelectChordPad(chord)}
-            onToggleProgression={audio.toggleProgression}
+            onSelectChordPad={(chord) => {
+              stopRiffSequencer();
+              handleSelectChordPad(chord);
+            }}
+            onToggleProgression={() => {
+              stopRiffSequencer();
+              audio.toggleProgression();
+            }}
             onOpenProgressionDrawer={() => setIsProgressionDrawerOpen(true)}
-            onToggleBeat={audio.toggleBeat}
+            onToggleBeat={() => {
+              stopRiffSequencer();
+              audio.toggleBeat();
+            }}
             onOpenBeatPopover={() => setIsBeatPopoverOpen(true)}
             onCycleVoicing={handleCycleVoicing}
             onOpenVoicingPopover={() => setIsVoicingPopoverOpen(true)}
@@ -1044,6 +1272,7 @@ export function ScalePlayerView({
 
       <ProgressionDrawer
         isOpen={isProgressionDrawerOpen}
+        rootPc={state.rootPc}
         mainScale={mainScale}
         diatonicChords={diatonicChords}
         suggestedProgressions={suggestedProgressions}
@@ -1052,6 +1281,9 @@ export function ScalePlayerView({
         onClose={() => setIsProgressionDrawerOpen(false)}
         onSelectProgression={(id) =>
           setState((prev) => ({ ...prev, activeProgressionId: id }))
+        }
+        onSelectDropABarrePreset={(preset) =>
+          handleSelectDropABarrePreset(preset, false)
         }
         onSelectAuto={handleSelectAuto}
         onNewCustom={() => {
@@ -1073,6 +1305,7 @@ export function ScalePlayerView({
               state.barsPerChord,
               state.scaleId,
               state.voicing,
+              state.rootPc,
             ),
           );
         }}

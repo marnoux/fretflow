@@ -11,7 +11,11 @@ import { TIME_SIGNATURE_SPECS } from "./musicTheory";
 import { midiToFrequency } from "./tunings";
 import { createAudioContext, scheduleClickSound } from "./audioSynth";
 import { unlockAudioContext } from "./iosAudioSession";
-import { triggerHighGainChord, triggerHighGainNote } from "./metalAudioDsp";
+import {
+  triggerDropAPowerChord,
+  triggerHighGainChord,
+  triggerHighGainNote,
+} from "./metalAudioDsp";
 import {
   isMetalGrooveId,
   scheduleMetalGrooveEighthPair,
@@ -386,9 +390,24 @@ export class ScaleAudioEngine {
       stopNodes.push(...nodes);
     }
 
-    // 2. Chord tones (high-gain sums notes into the amp/cab stage for authentic distortion crunch)
+    // 2. Chord tones (Drop A power chords & high-gain sum notes into amp/cab stage for crunch)
     const chordMidis = chord.voicedMidi;
-    if (sound === "high-gain") {
+    const useDropAPowerBarre =
+      chord.quality === "power" && (sound === "high-gain" || sound === "default");
+
+    if (useDropAPowerBarre) {
+      const hgNodes = triggerDropAPowerChord(
+        ctx,
+        voiceGroupGain,
+        chord.bassMidi,
+        {
+          time: startTime,
+          duration,
+          velocity: 0.78,
+        },
+      );
+      stopNodes.push(...hgNodes);
+    } else if (sound === "high-gain") {
       // Drop chord voicing down an octave into chunky Drop A rhythm register when appropriate
       const activeMidis = chordMidis
         .filter((_, idx) => (noteWeights[Math.min(idx, noteWeights.length - 1)] ?? 0.85) > 0.005)

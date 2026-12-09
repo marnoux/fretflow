@@ -31,6 +31,7 @@ import {
   createDefaultEarTrainerState,
   sanitizeEarTrainerState,
 } from "../utils/earTrainerDefaults";
+import { sanitizeRiffScratchpads } from "../utils/riffScratchpad";
 import {
   EAR_TRAINER_STORAGE_KEY,
   type EarTrainerPersistedState,
@@ -133,6 +134,7 @@ function sanitizePreferences(raw: unknown): UserPreferences {
       1,
       DEFAULT_PREFERENCES.masterVolume,
     ),
+    riffScratchpads: sanitizeRiffScratchpads(obj.riffScratchpads),
   };
 }
 
