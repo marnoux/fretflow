@@ -23,6 +23,7 @@ import { BottomPracticeBar } from "./components/mobile/BottomPracticeBar";
 import { MobileTabNav } from "./components/mobile/MobileTabNav";
 import { InstallPromptBanner } from "./components/mobile/InstallPromptBanner";
 import { ScalePlayerView } from "./components/play/ScalePlayerView";
+import { EarTrainerView } from "./components/train/EarTrainerView";
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) {
@@ -50,6 +51,7 @@ export default function App() {
 
   const [activeMobileTab, setActiveMobileTab] = useState<MobileTab>("play");
   const [isPlayAudioActive, setIsPlayAudioActive] = useState(false);
+  const [isTrainAudioActive, setIsTrainAudioActive] = useState(false);
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [quickLogDuration, setQuickLogDuration] = useState(0);
@@ -123,12 +125,13 @@ export default function App() {
 
   const pwa = usePwaInstall();
 
-  // Keep screen awake whenever practicing (timer, metronome, recording, or scale player active)
+  // Keep screen awake whenever practicing (timer, metronome, recording, scale player, or ear trainer active)
   const { isLocked: isWakeLocked } = useWakeLock(
     timer.isRunning ||
       metronome.isPlaying ||
       recorder.isRecording ||
-      isPlayAudioActive,
+      isPlayAudioActive ||
+      isTrainAudioActive,
   );
 
   /**
@@ -219,9 +222,9 @@ export default function App() {
     setIsQuickLogOpen(true);
   }, [metronome, timer]);
 
-  // Desktop keyboard shortcuts for Practice workspace (disabled while in Play view, typing, or modal open)
+  // Desktop keyboard shortcuts for Practice workspace (disabled while in Play/Train view, typing, or modal open)
   useEffect(() => {
-    if (activeMobileTab === "play") {
+    if (activeMobileTab === "play" || activeMobileTab === "train") {
       return;
     }
 
@@ -466,6 +469,29 @@ export default function App() {
             onAudioActiveChange={setIsPlayAudioActive}
           />
         }
+        trainWorkspaceSlot={
+          <EarTrainerView
+            isActive={activeMobileTab === "train"}
+            disableShortcuts={
+              isQuickLogOpen || isSettingsOpen || timer.showHyperfocusModal
+            }
+            globalMasterVolume={state.preferences.masterVolume}
+            onAudioActiveChange={setIsTrainAudioActive}
+            onLogEarTrainingSession={({ section, durationSeconds, note }) => {
+              dispatch({
+                type: "ADD_LOG",
+                payload: {
+                  projectId: null,
+                  bucket: "theory",
+                  section,
+                  cleanBpm: null,
+                  durationSeconds,
+                  note,
+                },
+              });
+            }}
+          />
+        }
         heroSlot={heroNode}
         practiceMenuSlot={practiceMenuNode}
         leftColumnSlot={leftColumnNode}
@@ -490,7 +516,7 @@ export default function App() {
         }
         mobileBottomDock={
           <>
-            {activeMobileTab !== "play" && (
+            {activeMobileTab !== "play" && activeMobileTab !== "train" && (
               <BottomPracticeBar
                 isTempoPlaying={metronome.isPlaying}
                 bpm={metronome.bpm}

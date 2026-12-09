@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import {
   BookMarked,
   Download,
+  Ear,
   Music2,
   Settings,
   Sun,
@@ -22,6 +23,7 @@ interface AppShellProps {
   onOpenSettings: () => void;
   topBanner?: ReactNode;
   playWorkspaceSlot: ReactNode;
+  trainWorkspaceSlot: ReactNode;
   heroSlot: ReactNode;
   practiceMenuSlot: ReactNode;
   leftColumnSlot: ReactNode;
@@ -50,6 +52,7 @@ export function AppShell({
   onOpenSettings,
   topBanner,
   playWorkspaceSlot,
+  trainWorkspaceSlot,
   heroSlot,
   practiceMenuSlot,
   leftColumnSlot,
@@ -59,6 +62,8 @@ export function AppShell({
   mobileBottomDock,
 }: AppShellProps) {
   const isPlayView = activeMobileTab === "play";
+  const isTrainView = activeMobileTab === "train";
+  const isPracticeView = !isPlayView && !isTrainView;
 
   return (
     <div className="min-h-dvh bg-zinc-950 text-zinc-100 overscroll-y-none flex flex-col">
@@ -103,7 +108,7 @@ export function AppShell({
             )}
           </div>
 
-          {/* Primary Workspace Switcher (md+): Play (Scale Player) | Practice */}
+          {/* Primary Workspace Switcher (md+): Play | Train | Practice */}
           <nav
             aria-label="Primary workspace"
             className="hidden md:inline-flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/90 p-1"
@@ -123,12 +128,26 @@ export function AppShell({
               Play
             </button>
             <button
+              id="nav-desktop-train"
+              type="button"
+              onClick={() => onSelectWorkspaceTab("train")}
+              aria-current={isTrainView ? "page" : undefined}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors touch-manipulation ${
+                isTrainView
+                  ? "bg-zinc-800 text-indigo-300 shadow-sm"
+                  : "text-zinc-400 hover:text-zinc-100"
+              }`}
+            >
+              <Ear className="h-3.5 w-3.5" aria-hidden="true" />
+              Train
+            </button>
+            <button
               id="nav-desktop-practice"
               type="button"
               onClick={() => onSelectWorkspaceTab("practice")}
-              aria-current={!isPlayView ? "page" : undefined}
+              aria-current={isPracticeView ? "page" : undefined}
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors touch-manipulation ${
-                !isPlayView
+                isPracticeView
                   ? "bg-zinc-800 text-amber-300 shadow-sm"
                   : "text-zinc-400 hover:text-zinc-100"
               }`}
@@ -185,7 +204,9 @@ export function AppShell({
         className={`mx-auto w-full flex-1 px-3.5 sm:px-6 pt-4 ${
           isPlayView
             ? "max-w-7xl pb-28 md:pb-8"
-            : "max-w-6xl pb-36 lg:pb-10"
+            : isTrainView
+              ? "max-w-6xl pb-28 md:pb-8"
+              : "max-w-6xl pb-36 lg:pb-10"
         }`}
       >
         {storageWarning && (
@@ -201,6 +222,8 @@ export function AppShell({
 
         {isPlayView ? (
           playWorkspaceSlot
+        ) : isTrainView ? (
+          trainWorkspaceSlot
         ) : (
           <>
             {/* Desktop Layout (lg+): Full 2-column workspace */}
@@ -235,10 +258,10 @@ export function AppShell({
         )}
       </main>
 
-      {/* Fixed Thumb-Zone Bottom Dock on Mobile (hidden on md+ in Play view so nothing is occluded) */}
+      {/* Fixed Thumb-Zone Bottom Dock on Mobile (hidden on md+ in Play/Train views so nothing is occluded) */}
       <footer
         className={`fixed inset-x-0 bottom-0 z-30 border-t border-zinc-800/90 bg-zinc-950/95 backdrop-blur-md ${
-          isPlayView ? "md:hidden" : "lg:hidden"
+          isPlayView || isTrainView ? "md:hidden" : "lg:hidden"
         }`}
       >
         {mobileBottomDock}

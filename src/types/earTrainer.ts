@@ -1,0 +1,145 @@
+import type { PitchClass } from "./scalePlayer";
+
+export const EAR_TRAINER_STORAGE_KEY = "fretflow_ear_trainer_v1" as const;
+
+/** Semitone offset from tonic: 0 = 1, 1 = ♭2, ..., 11 = 7 */
+export type ScaleDegreeSemitone =
+  | 0
+  | 1
+  | 2
+  | 3
+  | 4
+  | 5
+  | 6
+  | 7
+  | 8
+  | 9
+  | 10
+  | 11;
+
+export type EarTrainerMode =
+  | "degrees"
+  | "melodies"
+  | "voice"
+  | "pocket"
+  | "freeplay";
+
+export type EarTrainerSubTab = "home" | "stats" | "guide" | "settings";
+
+export type EarTrainerInstrument =
+  | "warm"
+  | "piano"
+  | "guitar"
+  | "flute"
+  | "strings"
+  | "choir";
+
+export type EarTrainerTuning = "equal" | "just";
+
+export type DroneMode = "root-fifth" | "root-only";
+
+export type KeySelectionMode = "fixed" | "random";
+
+export type OctaveSpan = 1 | 2;
+
+export interface ScaleDegreeMeta {
+  semitone: ScaleDegreeSemitone;
+  label: string;
+  spokenName: string;
+  /** Clock position 0..11 around the Sonofield Circle (Circle of Fifths, 0 = 12 o'clock) */
+  circleIndex: number;
+  /** Primary vibrant hex color matching the Sonofield harmonic rainbow */
+  color: string;
+  /** Soft glow RGBA string */
+  glow: string;
+  /** Short emotional / feeling-state adjectives */
+  feelings: readonly string[];
+  /** One-sentence qualitative feeling description */
+  summary: string;
+  /** Harmonic stability group */
+  group: "pillar" | "bright" | "dark" | "tension";
+  /** Pure 5-limit Just Intonation frequency ratio relative to tonic */
+  justRatio: number;
+  /** Keyboard shortcut key when active on desktop */
+  shortcutHint: string;
+}
+
+export interface EarTrainerPreset {
+  id: string;
+  name: string;
+  subtitle: string;
+  degrees: readonly ScaleDegreeSemitone[];
+  /** Path level number (1..12) for built-in curriculum levels; undefined for custom */
+  levelNumber?: number;
+  defaultMelodyLength?: number;
+  isCustom?: boolean;
+}
+
+export interface EarTrainerSettings {
+  instrument: EarTrainerInstrument;
+  tuning: EarTrainerTuning;
+  droneMode: DroneMode;
+  droneEnabled: boolean;
+  droneVolume: number; // 0..1
+  noteVolume: number; // 0..1
+  keyMode: KeySelectionMode;
+  fixedRootPc: PitchClass;
+  octaveSpan: OctaveSpan;
+  questionCount: number; // 0 = endless, else 10 | 15 | 20 | 30
+  melodyLength: number; // 2 | 3 | 4 | 5
+  melodyTempoBpm: number; // 65..150
+  autoAdvanceOnCorrect: boolean;
+  showFeelingHints: boolean;
+  playCadenceOnKeyChange: boolean;
+  voiceToleranceCents: number; // 20..50
+  pocketThinkSeconds: number; // 2..6
+  pocketMelodyLength: number; // 1..5 (1 = single degrees)
+  pocketSpeakAnswers: boolean;
+  pocketAutoRotateKeyEvery: number; // 0 = never, else 5 | 10
+  showGuitarFretPeek: boolean;
+}
+
+export interface DegreeStatRecord {
+  attempts: number;
+  correct: number;
+  /** Recent rolling window of outcomes (up to 20) for current mastery feel */
+  recent: (0 | 1)[];
+}
+
+export interface ModeStatBucket {
+  sessionsCompleted: number;
+  totalAttempts: number;
+  totalCorrect: number;
+  byDegree: Record<ScaleDegreeSemitone, DegreeStatRecord>;
+}
+
+/** 0 = none, 1 = bronze/spark, 2 = strong, 3 = mastered */
+export type MasteryFlames = 0 | 1 | 2 | 3;
+
+export interface TrainingSessionRecord {
+  id: string;
+  mode: Exclude<EarTrainerMode, "freeplay">;
+  presetId: string;
+  presetName: string;
+  accuracy: number; // 0..100
+  correct: number;
+  total: number;
+  durationSeconds: number;
+  flamesEarned: MasteryFlames;
+  createdAt: string;
+}
+
+export interface EarTrainerPersistedState {
+  schemaVersion: 1;
+  settings: EarTrainerSettings;
+  activePresetByMode: Record<EarTrainerMode, string>;
+  customPresets: EarTrainerPreset[];
+  /** Keyed by `${mode}:${presetId}` -> best flames (0..3) */
+  levelMastery: Record<string, MasteryFlames>;
+  statsByMode: Record<
+    Exclude<EarTrainerMode, "freeplay" | "pocket">,
+    ModeStatBucket
+  >;
+  pocketPromptsHeard: number;
+  recentSessions: TrainingSessionRecord[];
+}
