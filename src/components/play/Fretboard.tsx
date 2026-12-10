@@ -29,6 +29,7 @@ import {
   hasDropPowerBarreTuning,
 } from "../../utils/dropAMetalTheory";
 import type { ActiveRiffHighlight } from "../../utils/riffSequencerEngine";
+import type { HearingFretCell } from "../../hooks/useScalePlayerAudio";
 import { midiToNoteName, midiToNoteWithOctave, midiToPitchClass } from "../../utils/tunings";
 
 interface FretboardProps {
@@ -43,6 +44,7 @@ interface FretboardProps {
   neckLocked: boolean;
   display: FretboardDisplaySettings;
   hearingMidi: number | null;
+  hearingCell?: HearingFretCell | null;
   flashedMidi: number | null;
   activeRiffHighlight?: ActiveRiffHighlight | null;
   onToggleNeckLock: () => void;
@@ -273,6 +275,7 @@ export function Fretboard({
   neckLocked,
   display,
   hearingMidi,
+  hearingCell = null,
   flashedMidi,
   activeRiffHighlight = null,
   onToggleNeckLock,
@@ -409,6 +412,14 @@ export function Fretboard({
       hoveredCell &&
       hoveredCell.stringIndex === partnerIdx &&
       hoveredCell.fret === fret
+    ) {
+      return true;
+    }
+
+    if (
+      hearingCell &&
+      hearingCell.stringIndex === partnerIdx &&
+      hearingCell.fret === fret
     ) {
       return true;
     }
@@ -687,8 +698,14 @@ export function Fretboard({
             }
           }
 
+          const isCellGlowing =
+            hearingCell !== null &&
+            hearingCell.stringIndex === str.stringIndex &&
+            hearingCell.fret === 0;
           const isGlowing =
-            hearingMidi === str.midi || flashedMidi === str.midi;
+            isCellGlowing ||
+            hearingMidi === str.midi ||
+            flashedMidi === str.midi;
           const isOpenBarreString =
             dropBarreFret === 0 && str.stringIndex <= 2;
           const isOpenRiffLead = Boolean(
@@ -757,26 +774,35 @@ export function Fretboard({
                           color: "#ffffff",
                           opacity: 1,
                         }
-                      : isOpenBarreString
+                      : isGlowing
                         ? {
-                            borderColor: "#f59e0b",
-                            backgroundColor: "rgba(245, 158, 11, 0.28)",
+                            borderColor: "#ffffff",
+                            backgroundColor: "rgba(255, 255, 255, 0.24)",
                             borderWidth: 2.5,
-                            color: "#fef3c7",
+                            color: "#ffffff",
                             opacity: 1,
                           }
-                        : style
+                        : isOpenBarreString
                           ? {
-                              borderColor: style.borderColor,
-                              backgroundColor: style.backgroundColor,
-                              borderWidth: style.borderWidth,
-                              color: style.textColor,
-                              opacity: style.opacity,
+                              borderColor: "#f59e0b",
+                              backgroundColor: "rgba(245, 158, 11, 0.28)",
+                              borderWidth: 2.5,
+                              color: "#fef3c7",
+                              opacity: 1,
                             }
-                          : undefined
+                          : style
+                            ? {
+                                borderColor: style.borderColor,
+                                backgroundColor: style.backgroundColor,
+                                borderWidth: style.borderWidth,
+                                color: style.textColor,
+                                opacity: style.opacity,
+                              }
+                            : undefined
                 }
                 className={`inline-flex h-7 w-7 items-center justify-center text-[11px] font-bold transition-all touch-manipulation hover:scale-110 active:scale-95 ${
                   info.inScale ||
+                  isGlowing ||
                   isOpenBarreString ||
                   isOpenRiffLead ||
                   isOpenRiffHarmony ||
@@ -1114,9 +1140,16 @@ export function Fretboard({
                         preferFlats,
                       });
 
+                      const isCellGlowing =
+                        hearingCell !== null &&
+                        hearingCell.stringIndex === str.stringIndex &&
+                        hearingCell.fret === fret;
                       const isExactGlowing =
-                        hearingMidi === midi || flashedMidi === midi;
+                        isCellGlowing ||
+                        hearingMidi === midi ||
+                        flashedMidi === midi;
                       const isHearingPcGlow =
+                        hearingCell === null &&
                         hearingMidi !== null &&
                         midiToPitchClass(hearingMidi) === notePc &&
                         fret >= positionBoxStart - 1 &&

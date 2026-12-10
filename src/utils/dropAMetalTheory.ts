@@ -645,6 +645,40 @@ export function computeChunkedPosition(params: {
   };
 }
 
+export interface ChunkedPlaybackNote {
+  stringIndex: number;
+  fret: number;
+  midi: number;
+  velocity: number;
+}
+
+/**
+ * Extracts all highlighted notes in a ChunkedPositionResult ordered low-to-high
+ * (lowest string to highest string, lowest fret to highest fret) for sequential playback.
+ */
+export function getChunkedPositionPlaybackNotes(
+  chunk: ChunkedPositionResult,
+  tuning: TuningConfig,
+  rootPc: PitchClass,
+): ChunkedPlaybackNote[] {
+  const notes: ChunkedPlaybackNote[] = [];
+  for (const row of chunk.rows) {
+    const openMidi = tuning.midiNotes[row.stringIndex];
+    if (openMidi === undefined) continue;
+    row.frets.forEach((fret, idxInRow) => {
+      const midi = openMidi + fret;
+      const isRoot = midiToPitchClass(midi) === rootPc;
+      notes.push({
+        stringIndex: row.stringIndex,
+        fret,
+        midi,
+        velocity: isRoot ? 0.95 : idxInRow === 0 ? 0.88 : 0.78,
+      });
+    });
+  }
+  return notes;
+}
+
 export interface OctavePathSegment {
   fromStringIdx: number;
   fromFret: number;

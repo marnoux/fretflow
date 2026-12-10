@@ -47,6 +47,7 @@ import { DEFAULT_MIXER_STATE } from "../../utils/scalePlayerDefaults";
 import { usePractice } from "../../context/PracticeContext";
 import {
   useScalePlayerAudio,
+  type FretSequenceNote,
   type ResolvedProgressionSlot,
 } from "../../hooks/useScalePlayerAudio";
 import { Fretboard } from "./Fretboard";
@@ -310,9 +311,26 @@ export function ScalePlayerView({
     onChordChangeFromPlayback: handleChordFromPlayback,
   });
 
+  const { stopFretSequence, togglePlayFretSequence } = audio;
+
   useEffect(() => {
     onAudioActiveChange?.(audio.isAnyAudioPlaying || isRiffPlaying);
   }, [audio.isAnyAudioPlaying, isRiffPlaying, onAudioActiveChange]);
+
+  // Stop highlighted 3NPS chunk playback if the user leaves Play, changes overlay,
+  // or changes the position/scale/root/tuning/fret count.
+  useEffect(() => {
+    stopFretSequence();
+  }, [
+    isActive,
+    state.display.focusOverlay,
+    state.display.chunkAnchorFret,
+    state.display.fretCount,
+    state.rootPc,
+    activeFretboardScale.id,
+    state.tuning,
+    stopFretSequence,
+  ]);
 
   // Keep RiffSequencerEngine synced with current Play state
   useEffect(() => {
@@ -384,6 +402,14 @@ export function ScalePlayerView({
     riffEngineRef.current?.start();
     setIsRiffPlaying(true);
   }, [audio, isRiffPlaying, stopRiffSequencer]);
+
+  const handleTogglePlayChunkNotes = useCallback(
+    (notes: readonly FretSequenceNote[]) => {
+      stopRiffSequencer();
+      togglePlayFretSequence(notes);
+    },
+    [stopRiffSequencer, togglePlayFretSequence],
+  );
 
   const handlePreviewRiffStep = useCallback((step: RiffStep) => {
     riffEngineRef.current?.previewStep(step);
@@ -1092,6 +1118,8 @@ export function ScalePlayerView({
           isRiffLabOpen={isRiffLabOpen}
           isRiffPlaying={isRiffPlaying}
           isSoloCoachOpen={isSoloCoachOpen}
+          isPlayingChunkNotes={audio.isPlayingFretSequence}
+          hearingCell={audio.hearingCell}
           onToggleRiffLab={() => setIsRiffLabOpen((v) => !v)}
           onToggleSoloCoach={() =>
             setIsSoloCoachOpen((open) => {
@@ -1102,6 +1130,7 @@ export function ScalePlayerView({
               return next;
             })
           }
+          onTogglePlayChunkNotes={handleTogglePlayChunkNotes}
           onUpdateDisplay={handleUpdateDisplay}
         />
 
@@ -1136,6 +1165,7 @@ export function ScalePlayerView({
             neckLocked={state.neckLocked}
             display={state.display}
             hearingMidi={audio.hearingMidi}
+            hearingCell={audio.hearingCell}
             flashedMidi={audio.flashedMidi}
             activeRiffHighlight={activeRiffHighlight}
             onToggleNeckLock={() =>

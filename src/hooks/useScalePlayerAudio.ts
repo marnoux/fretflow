@@ -24,6 +24,19 @@ export interface ResolvedProgressionSlot {
   degreeIndex?: number;
 }
 
+export interface FretSequenceNote {
+  stringIndex: number;
+  fret: number;
+  midi: number;
+  velocity?: number;
+}
+
+export interface HearingFretCell {
+  stringIndex: number;
+  fret: number;
+  midi: number;
+}
+
 export interface UseScalePlayerAudioParams {
   rootPc: PitchClass;
   mainScale: ScaleDefinition;
@@ -72,12 +85,14 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
   const [isBeatPlaying, setIsBeatPlaying] = useState(false);
   const [isProgressionPlaying, setIsProgressionPlaying] = useState(false);
   const [isHearingScale, setIsHearingScale] = useState(false);
+  const [isPlayingFretSequence, setIsPlayingFretSequence] = useState(false);
   const [isPreviewingCustom, setIsPreviewingCustom] = useState(false);
 
   const [activeBeatInBar, setActiveBeatInBar] = useState<number>(-1);
   const [activeSlotIndex, setActiveSlotIndex] = useState<number>(0);
   const [slotProgress, setSlotProgress] = useState<number>(0);
   const [hearingMidi, setHearingMidi] = useState<number | null>(null);
+  const [hearingCell, setHearingCell] = useState<HearingFretCell | null>(null);
   const [flashedMidi, setFlashedMidi] = useState<number | null>(null);
 
   // Latest state refs for lookahead scheduler
@@ -140,6 +155,12 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
   const beatRunningRef = useRef(false);
   const progRunningRef = useRef(false);
   const hearingRunningRef = useRef(false);
+  const fretSeqRunningRef = useRef(false);
+  const fretSeqNotesRef = useRef<FretSequenceNote[]>([]);
+  const fretSeqIndexRef = useRef(0);
+  const fretSeqNextTimeRef = useRef(0);
+  const fretSeqSchedulerRef = useRef<number | null>(null);
+  const fretSeqVisualTimersRef = useRef<Set<number>>(new Set());
   const schedulerTimerRef = useRef<number | null>(null);
   const visualTimersRef = useRef<Set<number>>(new Set());
   const scalePreviewTimersRef = useRef<Set<number>>(new Set());
@@ -171,12 +192,33 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
   }, []);
 
   const stopScalePreview = useCallback(() => {
+    const wasRunning = hearingRunningRef.current;
     hearingRunningRef.current = false;
     scalePreviewTimersRef.current.forEach((id) => window.clearTimeout(id));
     scalePreviewTimersRef.current.clear();
-    engineRef.current?.stopScalePreviewAudio();
+    if (wasRunning) {
+      engineRef.current?.stopScalePreviewAudio();
+    }
     setIsHearingScale(false);
     setHearingMidi(null);
+  }, []);
+
+  const stopFretSequence = useCallback(() => {
+    const wasRunning = fretSeqRunningRef.current;
+    fretSeqRunningRef.current = false;
+    fretSeqNotesRef.current = [];
+    fretSeqIndexRef.current = 0;
+    if (fretSeqSchedulerRef.current !== null) {
+      window.clearTimeout(fretSeqSchedulerRef.current);
+      fretSeqSchedulerRef.current = null;
+    }
+    fretSeqVisualTimersRef.current.forEach((id) => window.clearTimeout(id));
+    fretSeqVisualTimersRef.current.clear();
+    if (wasRunning) {
+      engineRef.current?.stopScalePreviewAudio();
+    }
+    setIsPlayingFretSequence(false);
+    setHearingCell(null);
   }, []);
 
   const stopCustomPreview = useCallback(() => {
@@ -419,6 +461,7 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
   const startProgression = useCallback(() => {
     stopCustomPreview();
     stopScalePreview();
+    stopFretSequence();
     progRunningRef.current = true;
     setIsProgressionPlaying(true);
     // Reset phase cleanly when starting progression from stop
@@ -438,7 +481,7 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
       }
     }
     ensureSchedulerRunning();
-  }, [ensureSchedulerRunning, stopCustomPreview, stopScalePreview]);
+  }, [ensureSchedulerRunning, stopCustomPreview, stopFretSequence, stopScalePreview]);
 
   const stopProgression = useCallback(() => {
     progRunningRef.current = false;
@@ -465,10 +508,11 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
     slotWindowRef.current = null;
     setSlotProgress(0);
     stopScalePreview();
+    stopFretSequence();
     stopCustomPreview();
     engineRef.current?.stopAllChords();
     stopSchedulerIfIdle();
-  }, [stopCustomPreview, stopScalePreview, stopSchedulerIfIdle]);
+  }, [stopCustomPreview, stopFretSequence, stopScalePreview, stopSchedulerIfIdle]);
 
   /**
    * Plays a single chord pad interactively.
@@ -515,6 +559,7 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
       return;
     }
 
+    stopFretSequence();
     stopScalePreview();
     hearingRunningRef.current = true;
     setIsHearingScale(true);
@@ -560,7 +605,114 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
       setHearingMidi(null);
     }, endDelayMs);
     scalePreviewTimersRef.current.add(endTimer);
-  }, [activeFretboardScale.intervals, rootPc, stopScalePreview]);
+  }, [activeFretboardScale.intervals, rootPc, stopFretSequence, stopScalePreview]);
+
+  /**
+   * Lookahead scheduler for playing an ordered list of exact (string, fret, midi)
+   * fretboard cells (e.g., 3NPS Chunked Position highlighted notes) with exact-cell sync.
+   */
+  const runFretSeqLookahead = useCallback(() => {
+    const engine = engineRef.current;
+    const ctx = engine?.getContext();
+    if (!engine || !ctx || !fretSeqRunningRef.current) {
+      return;
+    }
+
+    const notes = fretSeqNotesRef.current;
+    const stepSec = Math.max(0.16, Math.min(0.55, 60 / bpmRef.current / 1.5));
+
+    if (fretSeqNextTimeRef.current < ctx.currentTime - 0.25) {
+      fretSeqNextTimeRef.current = ctx.currentTime + 0.03;
+    }
+
+    while (
+      fretSeqIndexRef.current < notes.length &&
+      fretSeqNextTimeRef.current < ctx.currentTime + SCHEDULE_AHEAD_SEC
+    ) {
+      const idx = fretSeqIndexRef.current;
+      const note = notes[idx];
+      const noteTime = fretSeqNextTimeRef.current;
+      const isLast = idx === notes.length - 1;
+
+      engine.playFretNote(note.midi, {
+        time: noteTime,
+        duration: isLast ? Math.max(0.55, stepSec * 2.0) : stepSec * 1.25,
+        velocity: note.velocity ?? 0.85,
+        trackForScalePreview: true,
+      });
+
+      const delayMs = Math.max(0, (noteTime - ctx.currentTime) * 1000);
+      const visTimer = window.setTimeout(() => {
+        fretSeqVisualTimersRef.current.delete(visTimer);
+        if (fretSeqRunningRef.current) {
+          setHearingCell({
+            stringIndex: note.stringIndex,
+            fret: note.fret,
+            midi: note.midi,
+          });
+        }
+      }, delayMs);
+      fretSeqVisualTimersRef.current.add(visTimer);
+
+      fretSeqIndexRef.current += 1;
+      fretSeqNextTimeRef.current += stepSec;
+
+      if (isLast) {
+        const endDelayMs = Math.max(
+          120,
+          (noteTime + stepSec - ctx.currentTime + 0.14) * 1000,
+        );
+        const endTimer = window.setTimeout(() => {
+          fretSeqVisualTimersRef.current.delete(endTimer);
+          if (!fretSeqRunningRef.current) return;
+          fretSeqRunningRef.current = false;
+          fretSeqNotesRef.current = [];
+          fretSeqIndexRef.current = 0;
+          fretSeqSchedulerRef.current = null;
+          setIsPlayingFretSequence(false);
+          setHearingCell(null);
+        }, endDelayMs);
+        fretSeqVisualTimersRef.current.add(endTimer);
+        return;
+      }
+    }
+
+    if (fretSeqIndexRef.current < notes.length && fretSeqRunningRef.current) {
+      fretSeqSchedulerRef.current = window.setTimeout(
+        runFretSeqLookahead,
+        LOOKAHEAD_MS,
+      );
+    }
+  }, []);
+
+  /**
+   * Plays or stops a sequence of exact fretboard notes, lighting up each note in sync.
+   */
+  const togglePlayFretSequence = useCallback(
+    (notes: readonly FretSequenceNote[]) => {
+      if (fretSeqRunningRef.current) {
+        stopFretSequence();
+        return;
+      }
+      if (notes.length === 0) {
+        return;
+      }
+      const ctx = engineRef.current?.unlock();
+      if (!ctx) {
+        return;
+      }
+
+      stopScalePreview();
+      stopFretSequence();
+      fretSeqRunningRef.current = true;
+      fretSeqNotesRef.current = [...notes];
+      fretSeqIndexRef.current = 0;
+      fretSeqNextTimeRef.current = ctx.currentTime + 0.04;
+      setIsPlayingFretSequence(true);
+      runFretSeqLookahead();
+    },
+    [runFretSeqLookahead, stopFretSequence, stopScalePreview],
+  );
 
   /**
    * Previews a CustomProgression inside the editor modal.
@@ -625,15 +777,20 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
       beatRunningRef.current = false;
       progRunningRef.current = false;
       hearingRunningRef.current = false;
+      fretSeqRunningRef.current = false;
       previewRunningRef.current = false;
       if (schedulerTimerRef.current !== null) {
         window.clearTimeout(schedulerTimerRef.current);
+      }
+      if (fretSeqSchedulerRef.current !== null) {
+        window.clearTimeout(fretSeqSchedulerRef.current);
       }
       if (flashTimerRef.current !== null) {
         window.clearTimeout(flashTimerRef.current);
       }
       clearVisualTimers();
       scalePreviewTimersRef.current.forEach((id) => window.clearTimeout(id));
+      fretSeqVisualTimersRef.current.forEach((id) => window.clearTimeout(id));
       previewTimersRef.current.forEach((id) => window.clearTimeout(id));
       engineRef.current?.dispose();
     };
@@ -643,16 +800,19 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
     isBeatPlaying,
     isProgressionPlaying,
     isHearingScale,
+    isPlayingFretSequence,
     isPreviewingCustom,
     isAnyAudioPlaying:
       isBeatPlaying ||
       isProgressionPlaying ||
       isHearingScale ||
+      isPlayingFretSequence ||
       isPreviewingCustom,
     activeBeatInBar,
     activeSlotIndex,
     slotProgress,
     hearingMidi,
+    hearingCell,
     flashedMidi,
     startBeat,
     stopBeat,
@@ -665,6 +825,8 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
     triggerFretNote,
     toggleHearScale,
     stopScalePreview,
+    togglePlayFretSequence,
+    stopFretSequence,
     togglePreviewCustomProgression,
     stopCustomPreview,
   };

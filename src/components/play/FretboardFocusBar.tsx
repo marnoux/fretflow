@@ -7,7 +7,9 @@ import {
   Grid2x2,
   Layers,
   Link2,
+  Play,
   Sparkles,
+  Square,
 } from "lucide-react";
 import type {
   FretboardDisplaySettings,
@@ -16,11 +18,16 @@ import type {
   ScaleDefinition,
   TuningConfig,
 } from "../../types/scalePlayer";
+import type {
+  FretSequenceNote,
+  HearingFretCell,
+} from "../../hooks/useScalePlayerAudio";
 import {
   DROP_A_CORE_BY_ID,
   computeChunkedPosition,
   computeInlayAlignmentSummaries,
   computeOctavePaths,
+  getChunkedPositionPlaybackNotes,
   getDropMirrorPair,
   getSingleStringFretMap,
 } from "../../utils/dropAMetalTheory";
@@ -35,8 +42,11 @@ interface FretboardFocusBarProps {
   isRiffLabOpen: boolean;
   isRiffPlaying: boolean;
   isSoloCoachOpen: boolean;
+  isPlayingChunkNotes: boolean;
+  hearingCell: HearingFretCell | null;
   onToggleRiffLab: () => void;
   onToggleSoloCoach: () => void;
+  onTogglePlayChunkNotes: (notes: readonly FretSequenceNote[]) => void;
   onUpdateDisplay: (partial: Partial<FretboardDisplaySettings>) => void;
 }
 
@@ -94,8 +104,11 @@ export function FretboardFocusBar({
   isRiffLabOpen,
   isRiffPlaying,
   isSoloCoachOpen,
+  isPlayingChunkNotes,
+  hearingCell,
   onToggleRiffLab,
   onToggleSoloCoach,
+  onTogglePlayChunkNotes,
   onUpdateDisplay,
 }: FretboardFocusBarProps) {
   const dropMirror = getDropMirrorPair(tuning);
@@ -140,6 +153,15 @@ export function FretboardFocusBar({
           anchorFret: safeChunkAnchor,
           maxFrets: display.fretCount,
         })
+      : null;
+
+  const chunkPlaybackNotes = chunkSummary
+    ? getChunkedPositionPlaybackNotes(chunkSummary, tuning, rootPc)
+    : [];
+
+  const activePlayingSignature =
+    isPlayingChunkNotes && hearingCell && chunkSummary
+      ? (chunkSummary.byString.get(hearingCell.stringIndex)?.signature ?? null)
       : null;
 
   const inlaySummaries =
@@ -389,22 +411,64 @@ export function FretboardFocusBar({
                 </button>
               );
             })}
+            <button
+              id="btn-play-chunk-notes"
+              type="button"
+              disabled={chunkPlaybackNotes.length === 0}
+              onClick={() => onTogglePlayChunkNotes(chunkPlaybackNotes)}
+              aria-pressed={isPlayingChunkNotes}
+              aria-label={
+                isPlayingChunkNotes
+                  ? "Stop playing highlighted position notes"
+                  : "Play highlighted position notes"
+              }
+              title={
+                isPlayingChunkNotes
+                  ? "Stop playing highlighted notes"
+                  : `Play highlighted ${safeChunkAnchor === 0 ? "Open" : `Pos ${safeChunkAnchor}`} notes low to high`
+              }
+              className={`ml-1 inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors touch-manipulation disabled:opacity-40 ${
+                isPlayingChunkNotes
+                  ? "border-amber-300 bg-amber-400 text-zinc-950 shadow-[0_0_12px_rgba(251,191,36,0.45)]"
+                  : "border-amber-400/60 bg-amber-400/15 text-amber-100 hover:border-amber-300 hover:bg-amber-400/25"
+              }`}
+            >
+              {isPlayingChunkNotes ? (
+                <Square
+                  className="h-3 w-3 fill-current shrink-0"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Play
+                  className="h-3 w-3 fill-current shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+              <span>{isPlayingChunkNotes ? "Stop" : "Play"}</span>
+            </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
-            {chunkSummary.legend.map((group) => (
-              <span
-                key={group.signature}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium ${group.style.badgeClass}`}
-              >
-                <span className="font-mono font-bold">
-                  Str {group.guitarNumbers.join("·")}
+            {chunkSummary.legend.map((group) => {
+              const isGroupPlaying = activePlayingSignature === group.signature;
+              return (
+                <span
+                  key={group.signature}
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-medium transition-all ${group.style.badgeClass} ${
+                    isGroupPlaying
+                      ? "ring-1 ring-white/80 brightness-125 shadow-[0_0_10px_rgba(255,255,255,0.22)]"
+                      : ""
+                  }`}
+                >
+                  <span className="font-mono font-bold">
+                    Str {group.guitarNumbers.join("·")}
+                  </span>
+                  <span className="opacity-80">
+                    {group.exampleFrets} ({group.style.fingerLabel})
+                  </span>
                 </span>
-                <span className="opacity-80">
-                  {group.exampleFrets} ({group.style.fingerLabel})
-                </span>
-              </span>
-            ))}
+              );
+            })}
             {chunkSummary.bBumpLowerStringIndices.length > 0 && (
               <span className="inline-flex items-center rounded-lg border border-rose-400/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-200">
                 B-string bump (+1 fret)
