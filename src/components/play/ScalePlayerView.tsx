@@ -1369,6 +1369,9 @@ export function ScalePlayerView({
                 },
               }))
             }
+            onSelectDegreeReference={(degreeReference) =>
+              handleUpdateDisplay({ degreeReference })
+            }
           />
         )}
 

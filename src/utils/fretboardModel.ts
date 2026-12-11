@@ -11,6 +11,7 @@
  */
 import type {
   ChordVoicing,
+  DegreeReferenceMode,
   DiatonicChord,
   FretboardDisplaySettings,
   FretboardLabelMode,
@@ -25,6 +26,7 @@ import type {
 import {
   classifyFretNote,
   computePositionBoxStart,
+  formatRootName,
   getScalePitchClasses,
   shouldUseFlats,
   type FretNoteClassification,
@@ -226,11 +228,36 @@ export function getPentatonicDegreesForChord(
     : ["1", "2", "3", "5", "6"];
 }
 
+/**
+ * Returns the 5-note pentatonic scale degrees (major 1-2-3-5-6 or minor 1-♭3-4-5-♭7)
+ * relative to either the active scale ("scale" mode) or active chord ("chord" mode).
+ */
+export function getPentatonicDegrees(params: {
+  degreeReference: DegreeReferenceMode;
+  activeScale: ScaleDefinition;
+  activeChord: DiatonicChord;
+  scalePitchClasses: ReadonlySet<PitchClass>;
+}): readonly ScaleDegree[] {
+  const { degreeReference, activeScale, activeChord, scalePitchClasses } = params;
+  if (degreeReference === "chord") {
+    return getPentatonicDegreesForChord(activeChord, scalePitchClasses);
+  }
+  if (activeScale.intervals.length <= 5) {
+    return ALL_SCALE_DEGREES;
+  }
+  const hasMinorThird = activeScale.intervals.includes(3);
+  const hasMajorThird = activeScale.intervals.includes(4);
+  return hasMinorThird && !hasMajorThird
+    ? ["1", "3", "4", "5", "7"]
+    : ["1", "2", "3", "5", "6"];
+}
+
 export interface ScaleDegreeLegendItem {
   degree: ScaleDegree;
   degreeLabel: string;
   noteName: string;
   isChordTone: boolean;
+  isTriadTone: boolean;
   isTarget: boolean;
   isAvoid: boolean;
   isVisible: boolean;
@@ -246,9 +273,9 @@ export interface ScaleDegreeLegendResult {
   presentDegrees: readonly ScaleDegree[];
   /** Effective custom degree filter if active and overlapping the scale, else null */
   activeCustomDegrees: readonly ScaleDegree[] | null;
-  /** True when the current filter matches pure 1-3-5 triads (for highlighting the Triad preset) */
+  /** True when the current filter matches the active chord's 1-3-5 triad (for highlighting the Triad preset) */
   isTriadPresetActive: boolean;
-  /** True when the current filter matches the chord-relative pentatonic preset */
+  /** True when the current filter matches the pentatonic preset */
   isPentatonicPresetActive: boolean;
   /** True when Safe preset is active without custom degree overrides */
   isSafePresetActive: boolean;
@@ -258,7 +285,7 @@ export interface ScaleDegreeLegendResult {
 
 /**
  * Computes the ordered 7-degree legend and active filter state for the current
- * scale, chord, voicing, view mode, and custom degree filter.
+ * scale, chord, voicing, view mode, degree reference, and custom degree filter.
  * Shared by DegreeFilterBar and buildFretboardModel so UI and board never drift.
  */
 export function buildScaleDegreeLegend(params: {
@@ -270,7 +297,11 @@ export function buildScaleDegreeLegend(params: {
   fretboardView: FretboardViewMode;
   display: Pick<
     FretboardDisplaySettings,
-    "palette" | "colourByDegree" | "moneyNotes" | "visibleDegrees"
+    | "palette"
+    | "colourByDegree"
+    | "moneyNotes"
+    | "degreeReference"
+    | "visibleDegrees"
   >;
 }): ScaleDegreeLegendResult {
   const {
@@ -283,6 +314,9 @@ export function buildScaleDegreeLegend(params: {
     display,
   } = params;
 
+  const degreeReference = display.degreeReference;
+  const referenceRootPc =
+    degreeReference === "chord" ? activeChord.rootPc : rootPc;
   const preferFlats = shouldUseFlats(rootPc, activeScale);
   const scalePitchSet = new Set<PitchClass>(
     getScalePitchClasses(rootPc, activeScale),
@@ -295,18 +329,18 @@ export function buildScaleDegreeLegend(params: {
     candidatePcs.add(pc);
   }
 
-  // Group classifications by chord-relative scale degree (1..7)
+  // Group classifications by reference-relative scale degree (1..7)
   const byDegree = new Map<ScaleDegree, FretNoteClassification[]>();
   const sortedPcs = [...candidatePcs].sort(
     (a, b) =>
-      ((a - activeChord.rootPc + 12) % 12) -
-      ((b - activeChord.rootPc + 12) % 12),
+      ((a - referenceRootPc + 12) % 12) - ((b - referenceRootPc + 12) % 12),
   );
 
   for (const pc of sortedPcs) {
     const info = classifyFretNote({
       notePc: pc,
       fret: 0,
+      scaleRootPc: rootPc,
       scalePitchClasses: scalePitchSet,
       scaleIntervals: activeScale.intervals,
       activeChord,
@@ -314,6 +348,7 @@ export function buildScaleDegreeLegend(params: {
       targetDegree,
       positionBoxStart: 0,
       preferFlats,
+      degreeReference,
     });
     if (!info.inScale || !info.scaleDegree) continue;
     const list = byDegree.get(info.scaleDegree);
@@ -331,10 +366,12 @@ export function buildScaleDegreeLegend(params: {
     customFiltered && customFiltered.length > 0 ? customFiltered : null;
   const customSet = activeCustomDegrees ? new Set(activeCustomDegrees) : null;
 
-  const pentatonicList = getPentatonicDegreesForChord(
+  const pentatonicList = getPentatonicDegrees({
+    degreeReference,
+    activeScale,
     activeChord,
-    scalePitchSet,
-  );
+    scalePitchClasses: scalePitchSet,
+  });
   const pentatonicSet = new Set<ScaleDegree>(pentatonicList);
 
   const effectiveStyleMode: "all" | "safe" =
@@ -345,6 +382,12 @@ export function buildScaleDegreeLegend(params: {
     // Prefer chord tone entry when a rare 8-note scale maps two pcs to one degree
     const primary = group.find((g) => g.isMoneyNote) ?? group[0]!;
     const isChordTone = group.some((g) => g.isMoneyNote);
+    const isTriadTone = group.some(
+      (g) =>
+        g.chordDegree === "1" ||
+        g.chordDegree === "3" ||
+        g.chordDegree === "5",
+    );
     const isTarget = group.some((g) => g.role === "target");
     const isAvoid =
       effectiveStyleMode === "safe" &&
@@ -385,6 +428,7 @@ export function buildScaleDegreeLegend(params: {
       degreeLabel,
       noteName,
       isChordTone,
+      isTriadTone,
       isTarget,
       isAvoid,
       isVisible,
@@ -401,9 +445,13 @@ export function buildScaleDegreeLegend(params: {
   const visibleDegreesList = items
     .filter((i) => i.isVisible)
     .map((i) => i.degree);
-  const triadTarget = (["1", "3", "5"] as const).filter((d) =>
-    presentSet.has(d),
-  );
+  const triadFromChord = items
+    .filter((i) => i.isTriadTone)
+    .map((i) => i.degree);
+  const triadTarget =
+    triadFromChord.length > 0
+      ? triadFromChord
+      : (["1", "3", "5"] as const).filter((d) => presentSet.has(d));
   const sameAs = (target: readonly ScaleDegree[]) =>
     visibleDegreesList.length === target.length &&
     target.every((d) => visibleDegreesList.includes(d));
@@ -764,10 +812,16 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
       };
     });
 
+  const degreeReference = display.degreeReference;
+  const scaleRootName = formatRootName(rootPc, activeScale);
+  const showChordRelativeContext =
+    degreeReference === "chord" && activeChord.rootPc !== rootPc;
+
   const classify = (notePc: PitchClass, fret: number) =>
     classifyFretNote({
       notePc,
       fret,
+      scaleRootPc: rootPc,
       scalePitchClasses: scalePitchSet,
       scaleIntervals: activeScale.intervals,
       activeChord,
@@ -775,6 +829,7 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
       targetDegree,
       positionBoxStart,
       preferFlats,
+      degreeReference,
     });
 
   // Resolve degree visibility filter (custom visibleDegrees overrides preset)
@@ -797,7 +852,12 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
   const pentatonicVisibleSet =
     customVisibleSet === null && fretboardView === "pentatonic"
       ? new Set<ScaleDegree>(
-          getPentatonicDegreesForChord(activeChord, scalePitchSet),
+          getPentatonicDegrees({
+            degreeReference,
+            activeScale,
+            activeChord,
+            scalePitchClasses: scalePitchSet,
+          }),
         )
       : null;
   const effectiveStyleMode: "all" | "safe" =
@@ -1091,6 +1151,10 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
               ? String(fret)
               : "";
 
+    const degreeContext = showChordRelativeContext
+      ? `${info.degreeLabel} over ${activeChord.symbol}`
+      : info.degreeLabel;
+
     return {
       ...base,
       inScale: true,
@@ -1100,11 +1164,13 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
       colorTarget,
       showInlaySkip: false,
       title: colorTarget
-        ? `${noteWithOctave} · ${info.degreeLabel} · fret ${fret} · Color Target: ${colorTarget.cue}`
+        ? showChordRelativeContext
+          ? `${noteWithOctave} · ${degreeContext} · fret ${fret} · Scale Color Target (${colorTarget.degreeLabel} of ${scaleRootName}): ${colorTarget.cue}`
+          : `${noteWithOctave} · ${info.degreeLabel} · fret ${fret} · Color Target: ${colorTarget.cue}`
         : effectiveStyleMode === "safe" && info.role === "avoid"
           ? `${noteWithOctave} · ${info.degreeLabel} (avoid over ${activeChord.symbol}) · fret ${fret}`
-          : `${noteWithOctave} · ${info.degreeLabel} · fret ${fret}`,
-      ariaLabel: `${noteWithOctave}, degree ${info.degreeLabel}, fret ${fret}`,
+          : `${noteWithOctave} · ${degreeContext} · fret ${fret}`,
+      ariaLabel: `${noteWithOctave}, degree ${degreeContext}, fret ${fret}`,
     };
   };
 
@@ -1168,7 +1234,12 @@ export function getSingleStringNotes(params: {
   fretboardView: FretboardViewMode;
   display: Pick<
     FretboardDisplaySettings,
-    "fretCount" | "palette" | "colourByDegree" | "moneyNotes" | "visibleDegrees"
+    | "fretCount"
+    | "palette"
+    | "colourByDegree"
+    | "moneyNotes"
+    | "degreeReference"
+    | "visibleDegrees"
   >;
   stringIndex: number;
 }): { frets: number[]; playbackNotes: PositionRunNote[] } {
@@ -1212,6 +1283,7 @@ export function getSingleStringNotes(params: {
     const info = classifyFretNote({
       notePc,
       fret,
+      scaleRootPc: rootPc,
       scalePitchClasses: scalePitchSet,
       scaleIntervals: activeScale.intervals,
       activeChord,
@@ -1219,6 +1291,7 @@ export function getSingleStringNotes(params: {
       targetDegree,
       positionBoxStart: 0,
       preferFlats,
+      degreeReference: display.degreeReference,
     });
     if (!info.inScale) continue;
     const visible = useExactChordTones

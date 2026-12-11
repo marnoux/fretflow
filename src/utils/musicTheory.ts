@@ -4,6 +4,7 @@ import type {
   CustomChordType,
   CustomProgression,
   CustomProgressionStep,
+  DegreeReferenceMode,
   DiatonicChord,
   FeelCategoryId,
   PitchClass,
@@ -914,20 +915,68 @@ const INTERVAL_DEGREE_LABELS: readonly string[] = [
 ];
 
 /**
- * Degree label of a pitch class relative to a reference root (typically active chord root).
+ * Degree label of a pitch class relative to a reference root (either the active
+ * scale root or the active chord root).
+ *
+ * `referenceIntervals` must be expressed as semitones relative to `referenceRootPc`
+ * (e.g. rotated from the scale when `referenceRootPc` is a non-tonic chord root).
  */
 export function getRelativeDegreeLabel(
   notePc: PitchClass,
   referenceRootPc: PitchClass,
-  scaleIntervals?: readonly number[],
+  referenceIntervals?: readonly number[],
 ): string {
   const diff = (notePc - referenceRootPc + 12) % 12;
-  if (diff === 6 && scaleIntervals?.includes(6) && scaleIntervals.includes(7)) {
+  if (!referenceIntervals || referenceIntervals.length === 0) {
+    return INTERVAL_DEGREE_LABELS[diff];
+  }
+
+  const has = (semi: number) => referenceIntervals.includes(semi);
+  const hasMinorThird = has(3) && (!has(4) || has(1) || has(2));
+  const isSharp5Scale =
+    !has(7) && has(4) && (!has(6) || (!has(5) && !hasMinorThird));
+
+  // Augmented 2nd (e.g. Lydian #2, Lydian Aug #2, Ionian #2 #5, Augmented)
+  if (diff === 3 && has(4) && !has(1) && !has(2)) {
+    return "♯2";
+  }
+
+  // Diminished 4th (e.g. Phrygian ♭4, Ultraphrygian, Ultralocrian)
+  if (
+    diff === 4 &&
+    hasMinorThird &&
+    !has(5) &&
+    ((has(7) && !has(6)) || (has(9) && !has(10) && !has(11)))
+  ) {
+    return "♭4";
+  }
+
+  // Augmented 4th vs Diminished 5th:
+  // ♯4 when there is no perfect 4th (5) and either a perfect 5th (7) is present
+  // (Lydian, Lydian Dom, Dorian #4, Hungarian Minor, Half-Whole Dim, IV chord)
+  // or a major-3rd Lydian-type scale without a minor 3rd (Lydian Aug, Whole Tone, Enigmatic, Prometheus).
+  if (diff === 6 && !has(5) && (has(7) || (has(4) && !hasMinorThird))) {
     return "♯4";
   }
-  if (diff === 8 && scaleIntervals?.includes(8) && !scaleIntervals.includes(7)) {
+
+  // Augmented 5th vs Minor 6th:
+  // ♯5 when there is a major 3rd (4) and no perfect 5th (7), and either no tritone (6)
+  // (Ionian #5, Ionian #2 #5) or the tritone is ♯4 without 4 or minor 3rd
+  // (Lydian Aug, Lydian Aug #2, Whole Tone, Enigmatic).
+  if (diff === 8 && isSharp5Scale) {
     return "♯5";
   }
+
+  // Diminished 7th (e.g. Locrian ♭♭7, Ultralocrian, Ultraphrygian, Locrian ♭♭3 ♭♭7)
+  if (diff === 9 && has(8) && !has(10) && !has(11)) {
+    return "°7";
+  }
+
+  // Augmented 6th (e.g. Lydian #2 #6, Enigmatic)
+  if (diff === 10 && has(11) && !has(9) && (!has(8) || isSharp5Scale)) {
+    return "♯6";
+  }
+
   return INTERVAL_DEGREE_LABELS[diff];
 }
 
@@ -1736,7 +1785,7 @@ export interface FretNoteClassification {
   role: NoteRole;
   /** Which chord degree this pitch class matches, if any (1, 3, 5, 7) */
   chordDegree: TargetDegree | null;
-  /** Chord-relative scale degree (1–7) for full-scale degree colouring */
+  /** Scale degree (1–7) relative to the active reference (scale root or chord root) for colouring & filtering */
   scaleDegree: ScaleDegree | null;
   /** True if rendered as a rounded square (active voicing chord tone), false for circle */
   isSquare: boolean;
@@ -1811,9 +1860,10 @@ function resolveChordRelativeScaleDegree(params: {
     case 5:
       return "4";
     case 6:
-      return fifthDiff === 7 ||
-        fifthDiff === 8 ||
-        scalePitchClasses.has(((root + 7) % 12) as PitchClass)
+      return !scalePitchClasses.has(((root + 5) % 12) as PitchClass) &&
+        (fifthDiff === 7 ||
+          fifthDiff === 8 ||
+          scalePitchClasses.has(((root + 7) % 12) as PitchClass))
         ? "4"
         : "5";
     case 7:
@@ -1834,12 +1884,71 @@ function resolveChordRelativeScaleDegree(params: {
 }
 
 /**
+ * Maps a pitch class to its scale-relative degree (1–7) from the active scale root.
+ * For 7-note scales, preserves exact 1-to-1 degree positions (1..7); for 5/6/8-note scales
+ * or borrowed chromatic chord tones, resolves by interval context against the scale.
+ */
+function resolveScaleRelativeScaleDegree(params: {
+  notePc: PitchClass;
+  scaleRootPc: PitchClass;
+  scaleIntervals: readonly number[];
+}): ScaleDegree {
+  const { notePc, scaleRootPc, scaleIntervals } = params;
+  const diff = (notePc - scaleRootPc + 12) % 12;
+
+  if (scaleIntervals.length === 7) {
+    const idx = scaleIntervals.indexOf(diff);
+    if (idx !== -1) {
+      return String(idx + 1) as ScaleDegree;
+    }
+  }
+
+  const has = (semi: number) => scaleIntervals.includes(semi);
+  const hasMinorThird = has(3) && (!has(4) || has(1) || has(2));
+  const isSharp5Scale =
+    !has(7) && has(4) && (!has(6) || (!has(5) && !hasMinorThird));
+
+  switch (diff) {
+    case 0:
+      return "1";
+    case 1:
+    case 2:
+      return "2";
+    case 3:
+      return has(4) && !has(1) && !has(2) ? "2" : "3";
+    case 4:
+      return hasMinorThird &&
+        !has(5) &&
+        ((has(7) && !has(6)) || (has(9) && !has(10) && !has(11)))
+        ? "4"
+        : "3";
+    case 5:
+      return "4";
+    case 6:
+      return !has(5) && (has(7) || (has(4) && !hasMinorThird)) ? "4" : "5";
+    case 7:
+      return "5";
+    case 8:
+      return isSharp5Scale ? "5" : "6";
+    case 9:
+      return has(8) && !has(10) && !has(11) ? "7" : "6";
+    case 10:
+      return has(11) && !has(9) && (!has(8) || isSharp5Scale) ? "6" : "7";
+    case 11:
+      return "7";
+    default:
+      return "1";
+  }
+}
+
+/**
  * Classifies a pitch class on a given fret against the active scale, active chord,
- * voicing, and target degree.
+ * voicing, target degree, and degree reference mode ("scale" = key root, "chord" = active chord root).
  */
 export function classifyFretNote(params: {
   notePc: PitchClass;
   fret: number;
+  scaleRootPc: PitchClass;
   scalePitchClasses: ReadonlySet<PitchClass>;
   scaleIntervals: readonly number[];
   activeChord: DiatonicChord;
@@ -1847,10 +1956,12 @@ export function classifyFretNote(params: {
   targetDegree: TargetDegree;
   positionBoxStart: number;
   preferFlats: boolean;
+  degreeReference?: DegreeReferenceMode;
 }): FretNoteClassification {
   const {
     notePc,
     fret,
+    scaleRootPc,
     scalePitchClasses,
     scaleIntervals,
     activeChord,
@@ -1858,13 +1969,20 @@ export function classifyFretNote(params: {
     targetDegree,
     positionBoxStart,
     preferFlats,
+    degreeReference = "scale",
   } = params;
 
   const noteName = formatPitchClass(notePc, preferFlats);
+  const referenceRootPc =
+    degreeReference === "chord" ? activeChord.rootPc : scaleRootPc;
+  const referenceIntervals =
+    referenceRootPc === scaleRootPc
+      ? scaleIntervals
+      : Array.from(scalePitchClasses, (pc) => (pc - referenceRootPc + 12) % 12);
   const degreeLabel = getRelativeDegreeLabel(
     notePc,
-    activeChord.rootPc,
-    scaleIntervals,
+    referenceRootPc,
+    referenceIntervals,
   );
 
   const inScale = scalePitchClasses.has(notePc);
@@ -1891,14 +2009,21 @@ export function classifyFretNote(params: {
   else if (fifth !== null && notePc === fifth) chordDegree = "5";
   else if (seventh !== null && notePc === seventh) chordDegree = "7";
 
-  const scaleDegree = resolveChordRelativeScaleDegree({
-    notePc,
-    root,
-    third,
-    fifth,
-    chordDegree,
-    scalePitchClasses,
-  });
+  const scaleDegree =
+    degreeReference === "chord"
+      ? resolveChordRelativeScaleDegree({
+          notePc,
+          root,
+          third,
+          fifth,
+          chordDegree,
+          scalePitchClasses,
+        })
+      : resolveScaleRelativeScaleDegree({
+          notePc,
+          scaleRootPc,
+          scaleIntervals,
+        });
 
   // Effective target degree (7th only selectable when 7th voicing active)
   const effectiveTarget: TargetDegree =

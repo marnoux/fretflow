@@ -2,6 +2,7 @@ import type {
   BeatSoundMode,
   ChordSoundPreset,
   ChordVoicing,
+  DegreeReferenceMode,
   FretCount,
   FretboardFocusOverlay,
   FretboardLabelMode,
@@ -96,6 +97,7 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
       boardView: "flat",
       perspectiveTilt: PERSPECTIVE_TILT_DEFAULT,
       showBallIn2D: false,
+      degreeReference: "scale",
       visibleDegrees: null,
     },
     riffLab: createDefaultRiffLabState(),
@@ -338,6 +340,8 @@ export function sanitizeScalePlayerState(
     rawVisibleDegrees && rawVisibleDegrees.length > 0
       ? rawVisibleDegrees
       : null;
+  const degreeReference: DegreeReferenceMode =
+    rawDisplay.degreeReference === "chord" ? "chord" : "scale";
   const islandStringSpan: IslandStringSpan =
     rawDisplay.islandStringSpan === 1
       ? 1
@@ -452,6 +456,7 @@ export function sanitizeScalePlayerState(
         ),
       ),
       showBallIn2D: rawDisplay.showBallIn2D === true,
+      degreeReference,
       visibleDegrees,
     },
     riffLab: sanitizeRiffLabState(obj.riffLab),
