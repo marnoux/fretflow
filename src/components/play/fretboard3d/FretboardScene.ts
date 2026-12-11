@@ -912,7 +912,7 @@ export class FretboardScene {
         // Interval label at the middle of the connector (as on the 2D board)
         if (seg.shortLabel) {
           const css = `#${color.toString(16).padStart(6, "0")}`;
-          badge(seg.shortLabel, css, `${css}99`, (xa + xb) / 2, (a.z + b.z) / 2, 3.4);
+          badge(seg.shortLabel, css, `${css}99`, (xa + xb) / 2, (a.z + b.z) / 2, 4.4);
         }
       }
     }

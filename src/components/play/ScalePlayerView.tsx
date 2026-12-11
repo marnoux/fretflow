@@ -131,6 +131,14 @@ function isTypingElement(target: EventTarget | null): boolean {
   );
 }
 
+/** Controls that Space/Enter press natively */
+function isPressableControl(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    target.matches("button, [role='button'], a[href], summary")
+  );
+}
+
 export function ScalePlayerView({
   isActive,
   disableShortcuts,
@@ -820,6 +828,26 @@ export function ScalePlayerView({
     isPlaySettingsOpen ||
     editingCustomProg !== null;
 
+  // How focus last moved: a button reached with Tab should get Space/Enter
+  // (press it), while one that kept focus after a click or tap should not, so
+  // Space still plays/stops. (:focus-visible can't tell: Chrome turns it on
+  // as soon as any key is pressed.)
+  const focusedByKeyboardRef = useRef(false);
+  useEffect(() => {
+    const onPointerDown = () => {
+      focusedByKeyboardRef.current = false;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Tab") focusedByKeyboardRef.current = true;
+    };
+    window.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, []);
+
   // Complete Play keyboard shortcuts
   useEffect(() => {
     if (!isActive || disableShortcuts) return;
@@ -846,6 +874,7 @@ export function ScalePlayerView({
       }
 
       if (e.code === "Space" || e.key === "Enter") {
+        if (focusedByKeyboardRef.current && isPressableControl(e.target)) return;
         e.preventDefault();
         if (isRiffPlaying) {
           stopRiffSequencer();
