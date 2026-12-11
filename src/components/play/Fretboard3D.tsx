@@ -1,14 +1,26 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Crosshair, Lock, Minus, Plus, Unlock } from "lucide-react";
+import { Crosshair, Lock, Minus, Play, Plus, Square, Unlock } from "lucide-react";
 import { useFretboardModel, type FretboardProps } from "./Fretboard";
-import type { FretCellRef } from "../../utils/fretboardModel";
+import {
+  buildPositionRun,
+  type FretCellRef,
+  type PositionRunNote,
+} from "../../utils/fretboardModel";
 import { FretboardScene } from "./fretboard3d/FretboardScene";
+import { noteTimeline, timelineNow } from "../../utils/noteTimeline";
+
+/** A tapped note's ball lands this long after the tap: a quick visible hop */
+const TAP_HOP_SEC = 0.08;
 
 export interface Fretboard3DProps extends FretboardProps {
   /** Camera elevation above the fretboard, in degrees */
   tiltDeg: number;
   /** Called when WebGL is unavailable so the parent can fall back to 2D */
   onUnsupported?: () => void;
+  /** True while an exact-note run (position run, 3NPS chunk) is playing */
+  isPlayingSequence?: boolean;
+  /** Play (or stop) the notes of the position in focus, low string to high */
+  onPlayPositionRun?: (notes: readonly PositionRunNote[]) => void;
 }
 
 function usePrefersReducedMotion(): boolean {
@@ -44,6 +56,8 @@ export default function Fretboard3D(props: Fretboard3DProps) {
     onToggleNeckLock,
     onPlayFretNote,
     onUnsupported,
+    isPlayingSequence = false,
+    onPlayPositionRun,
   } = props;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -71,11 +85,21 @@ export default function Fretboard3D(props: Fretboard3DProps) {
       scene = new FretboardScene(el, {
         onTapCell: (cell) => {
           const open = tuningRef.current.midiNotes[cell.stringIndex];
-          if (typeof open === "number") playRef.current(open + cell.fret);
+          if (typeof open !== "number") return;
+          const midi = open + cell.fret;
+          playRef.current(midi);
+          noteTimeline.publish("tap", [
+            {
+              stringIndex: cell.stringIndex,
+              fret: cell.fret,
+              midi,
+              time: timelineNow() + TAP_HOP_SEC,
+            },
+          ]);
         },
         onHoverCell: setHoveredCell,
         onManualViewChange: setIsManualView,
-      });
+      }, noteTimeline);
     } catch {
       setFailed(true);
       unsupportedRef.current?.();
@@ -110,6 +134,8 @@ export default function Fretboard3D(props: Fretboard3DProps) {
   useEffect(() => {
     sceneRef.current?.setTransient(transient);
   }, [transient]);
+
+  const positionRun = useMemo(() => buildPositionRun(model), [model]);
 
   const controlBtn =
     "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/85 text-zinc-400 backdrop-blur transition-colors hover:border-zinc-700 hover:text-zinc-100 touch-manipulation";
@@ -188,6 +214,34 @@ export default function Fretboard3D(props: Fretboard3DProps) {
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
+
+          {onPlayPositionRun && (isPlayingSequence || positionRun.length > 1) && (
+            <div className="pointer-events-none absolute bottom-2 right-2">
+              <button
+                id="btn-run-position"
+                type="button"
+                onClick={() => onPlayPositionRun(positionRun)}
+                aria-pressed={isPlayingSequence}
+                title={
+                  isPlayingSequence
+                    ? "Stop the run"
+                    : "Play this position note by note, low string to high and back, and follow the ball"
+                }
+                className={`pointer-events-auto inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold backdrop-blur transition-colors touch-manipulation ${
+                  isPlayingSequence
+                    ? "border-amber-400/60 bg-amber-400/15 text-amber-200"
+                    : "border-zinc-800 bg-zinc-900/85 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                }`}
+              >
+                {isPlayingSequence ? (
+                  <Square className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <Play className="h-3 w-3" aria-hidden="true" />
+                )}
+                {isPlayingSequence ? "Stop" : "Run the position"}
+              </button>
+            </div>
+          )}
         </>
       )}
     </section>

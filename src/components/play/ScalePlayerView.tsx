@@ -36,6 +36,7 @@ import {
   TIME_SIGNATURE_SPECS,
   buildDiatonicChords,
   buildDropAPowerChord,
+  computePositionBoxStart,
   createBlankCustomProgression,
   createCustomProgressionFromPreset,
   formatRootName,
@@ -50,7 +51,10 @@ import { isMetalGrooveId } from "../../utils/metalGrooves";
 import {
   RiffSequencerEngine,
   type ActiveRiffHighlight,
+  type RiffScheduledStep,
 } from "../../utils/riffSequencerEngine";
+import { noteTimeline, type TimelineNoteInput } from "../../utils/noteTimeline";
+import { fingerMidiSequence } from "../../utils/fingering";
 import { DEFAULT_MIXER_STATE } from "../../utils/scalePlayerDefaults";
 import { usePractice } from "../../context/PracticeContext";
 import {
@@ -66,9 +70,6 @@ import { ChordDeck } from "./ChordDeck";
 import { ScaleSelectorDrawer } from "./ScaleSelectorDrawer";
 import { JamScalesDialog } from "./JamScalesDialog";
 import { ViewSettingsPopover } from "./ViewSettingsPopover";
-
-// three.js is only downloaded when the 3D player's view is switched on
-const Fretboard3D = lazy(() => import("./Fretboard3D"));
 import { BeatSettingsPopover } from "./BeatSettingsPopover";
 import { VoicingSettingsPopover } from "./VoicingSettingsPopover";
 import { ProgressionDrawer } from "./ProgressionDrawer";
@@ -76,6 +77,39 @@ import { CustomProgressionEditor } from "./CustomProgressionEditor";
 import { MixerPanel } from "./MixerPanel";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
 import { PlaySettingsModal } from "./PlaySettingsModal";
+
+// three.js is only downloaded when the 3D player's view is switched on
+const Fretboard3D = lazy(() => import("./Fretboard3D"));
+
+const TIMELINE_RIFF = "riff";
+
+/** Feed the riff sequencer's scheduled + projected steps to the 3D ball */
+function publishRiffSteps(steps: RiffScheduledStep[], stepSec: number): void {
+  if (steps.length === 0) return;
+  const notes: TimelineNoteInput[] = [];
+  for (const step of steps) {
+    if (step.lead) {
+      notes.push({
+        stringIndex: step.lead.stringIndex,
+        fret: step.lead.fret,
+        midi: step.lead.midi,
+        time: step.time,
+        voice: "lead",
+      });
+    }
+    if (step.harmony) {
+      notes.push({
+        stringIndex: step.harmony.stringIndex,
+        fret: step.harmony.fret,
+        midi: step.harmony.midi,
+        time: step.time,
+        voice: "harmony",
+      });
+    }
+  }
+  // Replace from half a step early so jittered re-projections never duplicate
+  noteTimeline.publish(TIMELINE_RIFF, notes, steps[0].time - stepSec * 0.5);
+}
 
 interface ScalePlayerViewProps {
   /** Whether the Play view is currently visible/active */
@@ -304,6 +338,19 @@ export function ScalePlayerView({
     [],
   );
 
+  // Where "Hear the scale" is fingered for the 3D ball (kept current below,
+  // once the active chord's position is known)
+  const scaleRunFingeringRef = useRef({
+    openMidi: state.tuning.midiNotes as readonly number[],
+    maxFret: state.display.fretCount,
+    positionStart: 0,
+  });
+  const resolveScaleRunCells = useCallback(
+    (midis: readonly number[]): FretSequenceNote[] | null =>
+      fingerMidiSequence({ midis, ...scaleRunFingeringRef.current }),
+    [],
+  );
+
   const audio = useScalePlayerAudio({
     rootPc: state.rootPc,
     mainScale,
@@ -320,6 +367,7 @@ export function ScalePlayerView({
     mixer: state.mixer,
     globalMasterVolume,
     onChordChangeFromPlayback: handleChordFromPlayback,
+    resolveRunCells: resolveScaleRunCells,
   });
 
   const { stopFretSequence, togglePlayFretSequence } = audio;
@@ -363,7 +411,10 @@ export function ScalePlayerView({
     if (!riffEngineRef.current) {
       riffEngineRef.current = new RiffSequencerEngine(cfg, (hl) => {
         setActiveRiffHighlight(hl);
+        // null = stopped: drop the ball's projected upcoming steps
+        if (hl === null) noteTimeline.cancelUpcoming(TIMELINE_RIFF);
       });
+      riffEngineRef.current.setScheduleListener(publishRiffSteps);
     } else {
       riffEngineRef.current.updateConfig(cfg);
     }
@@ -481,6 +532,18 @@ export function ScalePlayerView({
     diatonicChords,
     safeSelectedDegree,
   ]);
+
+  scaleRunFingeringRef.current = {
+    openMidi: state.tuning.midiNotes,
+    maxFret: state.display.fretCount,
+    positionStart: activeChord
+      ? computePositionBoxStart(
+          activeChord.rootPc,
+          state.tuning.midiNotes,
+          state.display.fretCount,
+        )
+      : 0,
+  };
 
   // Clear stale playback chord override when progression stops
   useEffect(() => {
@@ -1240,6 +1303,8 @@ export function ScalePlayerView({
                 <Fretboard3D
                   {...fretboardProps}
                   tiltDeg={state.display.perspectiveTilt}
+                  isPlayingSequence={audio.isPlayingFretSequence}
+                  onPlayPositionRun={handleTogglePlayChunkNotes}
                   onUnsupported={() => {
                     handleUpdateDisplay({ boardView: "flat" });
                     showToast("3D view isn't supported on this device");

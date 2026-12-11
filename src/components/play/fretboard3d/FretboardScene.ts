@@ -32,9 +32,11 @@ import {
   fretCenterX,
   hitTestNeck,
   isWoundString,
+  markerCenterY,
   markerDiameter,
   neckXFromWorld,
   noteX,
+  stringHeight,
   stringRadius,
   stringZ,
   worldX,
@@ -52,6 +54,18 @@ import {
   setTextureAnisotropy,
   type MarkerVisual,
 } from "./textures";
+import { BallRig } from "./BallRig";
+import { timelineNow, type NoteTimeline } from "../../../utils/noteTimeline";
+
+/** Window of the note timeline the camera keeps in view while a run plays */
+const FOLLOW_PAST_SEC = 1.6;
+const FOLLOW_AHEAD_SEC = 2;
+/** Furthest the camera zooms out to fit a run (keeps markers legible) */
+const FOLLOW_MIN_ZOOM_WIDE = 0.62;
+/** Narrow (phone) views shrink markers sooner, so zoom out less */
+const FOLLOW_MIN_ZOOM_NARROW = 0.76;
+/** Timeline sources the camera does not follow (taps are already in view) */
+const FOLLOW_IGNORED_SOURCES = new Set(["tap"]);
 
 const BG_COLOR = 0x070709;
 const BOARD_THICKNESS = 5.5;
@@ -87,11 +101,6 @@ interface MarkerRecord {
 interface GlowRecord {
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   phase: number;
-}
-
-function stringHeight(layout: NeckLayout, x: number): number {
-  const t = Math.max(0, x) / layout.scaleLength;
-  return 1.75 + 1.1 * t;
 }
 
 /** Splits "rgba(r, g, b, a)" / "#rrggbb" into a THREE colour plus alpha */
@@ -210,6 +219,8 @@ export class FretboardScene {
   private readonly fxGroup = new THREE.Group();
   private readonly resizeObserver: ResizeObserver;
   private readonly envTarget: THREE.WebGLRenderTarget;
+  private readonly ball: BallRig;
+  private readonly timeline: NoteTimeline;
 
   private layout: NeckLayout | null = null;
   private layoutKey = "";
@@ -239,6 +250,8 @@ export class FretboardScene {
   private focusFret = 5;
   private manualView = false;
   private hasPlacedCamera = false;
+  /** True while the camera is framing a playing run (see updateFollow) */
+  private following = false;
 
   // Pointer interaction
   private pointers = new Map<number, { x: number; y: number }>();
@@ -252,7 +265,11 @@ export class FretboardScene {
   private needsRender = true;
   private disposed = false;
 
-  constructor(container: HTMLElement, callbacks: SceneCallbacks) {
+  constructor(
+    container: HTMLElement,
+    callbacks: SceneCallbacks,
+    timeline: NoteTimeline,
+  ) {
     this.container = container;
     this.callbacks = callbacks;
 
@@ -295,6 +312,10 @@ export class FretboardScene {
     this.scene.add(rim);
 
     this.scene.add(this.neckGroup, this.markerGroup, this.fxGroup);
+
+    this.timeline = timeline;
+    this.ball = new BallRig(timeline, () => this.invalidate());
+    this.scene.add(this.ball.group);
 
     canvas.addEventListener("pointerdown", this.onPointerDown);
     canvas.addEventListener("pointermove", this.onPointerMove);
@@ -350,6 +371,7 @@ export class FretboardScene {
 
     this.buildMarkers();
     this.buildOverlays();
+    this.ball.setLayout(this.layout);
 
     this.focusFret = model.focusFret;
     if (!this.hasPlacedCamera) {
@@ -371,6 +393,7 @@ export class FretboardScene {
   setView(view: SceneViewOptions): void {
     const wasLocked = this.view.neckLocked;
     this.view = view;
+    this.ball.setReducedMotion(view.reducedMotion);
     if (wasLocked && !view.neckLocked && !this.manualView) {
       this.recenter(false);
     }
@@ -409,6 +432,7 @@ export class FretboardScene {
     canvas.removeEventListener("pointerleave", this.onPointerLeave);
     canvas.removeEventListener("wheel", this.onWheel);
     document.removeEventListener("visibilitychange", this.onVisibility);
+    this.ball.dispose();
     disposeObject(this.neckGroup);
     disposeObject(this.markerGroup);
     disposeObject(this.fxGroup);
@@ -667,7 +691,7 @@ export class FretboardScene {
         mesh.rotation.x = this.markerRotX;
         mesh.position.set(
           worldX(layout, x),
-          stringY + 0.9 + d * 0.22,
+          markerCenterY(layout, cell.fret),
           stringZ(layout, cell.stringIndex, Math.max(0, x)),
         );
         mesh.scale.set(d, d, 1);
@@ -1028,6 +1052,69 @@ export class FretboardScene {
     return Math.max(distForWidth, Math.min(distForSpan, distForWidth * 1.6));
   }
 
+  /**
+   * While a run plays (riff, scale, position run), keep its notes on screen:
+   * frame the notes due in the next couple of seconds, zooming out a little if
+   * needed, then hand back to the active position. Never overrides a manual
+   * pan/zoom or a locked neck.
+   */
+  private updateFollow(): void {
+    const layout = this.layout;
+    if (!layout || this.manualView || this.view.neckLocked) {
+      this.following = false;
+      return;
+    }
+    const t = timelineNow();
+    const notes = this.timeline
+      .notesBetween(t - FOLLOW_PAST_SEC, t + FOLLOW_AHEAD_SEC)
+      .filter(
+        (n) =>
+          !FOLLOW_IGNORED_SOURCES.has(n.source) &&
+          n.fret >= 0 &&
+          n.fret <= layout.totalFrets,
+      );
+
+    if (notes.length === 0) {
+      if (this.following) {
+        this.following = false;
+        this.recenter(false);
+      }
+      return;
+    }
+
+    let lo = Number.POSITIVE_INFINITY;
+    let hi = Number.NEGATIVE_INFINITY;
+    for (const n of notes) {
+      const x = noteX(layout, n.fret);
+      const r = markerDiameter(layout, n.fret) * 0.75;
+      lo = Math.min(lo, x - r);
+      hi = Math.max(hi, x + r);
+    }
+
+    // Half the neck length visible around the target at zoom 1 (with a margin
+    // for perspective and the overlay buttons)
+    const aspect = this.width / Math.max(1, this.height);
+    const vfov = THREE.MathUtils.degToRad(FOV_DEG);
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
+    const halfView1 = this.baseDistance() * Math.tan(hfov / 2) * 0.8;
+
+    const zoom = THREE.MathUtils.clamp(
+      (2 * halfView1) / Math.max(1, hi - lo),
+      aspect < 1.8 ? FOLLOW_MIN_ZOOM_NARROW : FOLLOW_MIN_ZOOM_WIDE,
+      1,
+    );
+    const halfView = halfView1 / zoom;
+    const base = fretCenterX(layout, this.focusFret);
+    const centre =
+      hi - lo > 2 * halfView
+        ? (lo + hi) / 2
+        : THREE.MathUtils.clamp(base, hi - halfView, lo + halfView);
+
+    this.following = true;
+    this.desiredTargetX = worldX(layout, centre);
+    this.desiredZoom = zoom;
+  }
+
   private updateCamera(dt: number): boolean {
     const layout = this.layout;
     if (!layout) return false;
@@ -1105,13 +1192,15 @@ export class FretboardScene {
     const dt = Math.min(0.1, Math.max(0, (nowMs - this.lastFrameMs) / 1000));
     this.lastFrameMs = nowMs;
 
+    this.updateFollow();
     const cameraMoving = this.updateCamera(dt);
+    const ballActive = this.ball.update();
     const glowing = this.animateGlows(nowMs);
 
     this.renderer.render(this.scene, this.camera);
     this.needsRender = false;
 
-    if (cameraMoving || glowing || this.needsRender) {
+    if (cameraMoving || ballActive || glowing || this.following || this.needsRender) {
       this.raf = requestAnimationFrame(this.frame);
     }
   };

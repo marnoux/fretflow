@@ -15,6 +15,14 @@ import {
   resolveCustomStepChord,
 } from "../utils/musicTheory";
 import { ScaleAudioEngine } from "../utils/scaleAudioEngine";
+import {
+  audioTimeToTimeline,
+  noteTimeline,
+} from "../utils/noteTimeline";
+
+/** Timeline sources published by this hook (for the 3D board's ball) */
+const TIMELINE_FRET_SEQ = "fret-seq";
+const TIMELINE_SCALE_RUN = "scale-run";
 
 export interface ResolvedProgressionSlot {
   id: string;
@@ -53,6 +61,11 @@ export interface UseScalePlayerAudioParams {
   mixer: MixerState;
   globalMasterVolume: number;
   onChordChangeFromPlayback: (chord: DiatonicChord, slotIndex: number) => void;
+  /**
+   * Optional: places a pitch-only run (e.g. "Hear the scale") on exact
+   * string/fret cells so the 3D board's ball can follow it.
+   */
+  resolveRunCells?: (midis: readonly number[]) => FretSequenceNote[] | null;
 }
 
 const SCHEDULE_AHEAD_SEC = 0.11;
@@ -75,6 +88,7 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
     mixer,
     globalMasterVolume,
     onChordChangeFromPlayback,
+    resolveRunCells,
   } = params;
 
   const engineRef = useRef<ScaleAudioEngine | null>(null);
@@ -108,6 +122,8 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
   const isAutoModeRef = useRef(isAutoMode);
   const slotsRef = useRef(progressionSlots);
   const onChordCallbackRef = useRef(onChordChangeFromPlayback);
+  const resolveRunCellsRef = useRef(resolveRunCells);
+  resolveRunCellsRef.current = resolveRunCells;
 
   useEffect(() => {
     rootPcRef.current = rootPc;
@@ -198,6 +214,7 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
     scalePreviewTimersRef.current.clear();
     if (wasRunning) {
       engineRef.current?.stopScalePreviewAudio();
+      noteTimeline.cancelUpcoming(TIMELINE_SCALE_RUN);
     }
     setIsHearingScale(false);
     setHearingMidi(null);
@@ -216,6 +233,7 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
     fretSeqVisualTimersRef.current.clear();
     if (wasRunning) {
       engineRef.current?.stopScalePreviewAudio();
+      noteTimeline.cancelUpcoming(TIMELINE_FRET_SEQ);
     }
     setIsPlayingFretSequence(false);
     setHearingCell(null);
@@ -594,6 +612,19 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
       scalePreviewTimersRef.current.add(tId);
     });
 
+    const runCells = resolveRunCellsRef.current?.(sequence) ?? null;
+    if (runCells && runCells.length === sequence.length) {
+      noteTimeline.publish(
+        TIMELINE_SCALE_RUN,
+        runCells.map((cell, idx) => ({
+          stringIndex: cell.stringIndex,
+          fret: cell.fret,
+          midi: cell.midi,
+          time: audioTimeToTimeline(ctx, startAt + idx * stepSec),
+        })),
+      );
+    }
+
     const endDelayMs = Math.max(
       100,
       (startAt + sequence.length * stepSec - ctx.currentTime + 0.15) * 1000,
@@ -640,6 +671,21 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
         velocity: note.velocity ?? 0.85,
         trackForScalePreview: true,
       });
+
+      // Publish this note and the projected rest of the run for the 3D ball.
+      // Replace from half a step early: the audio-to-timeline clock mapping
+      // jitters by a few ms, and the stale projection of this note must go.
+      const timelineStart = audioTimeToTimeline(ctx, noteTime);
+      noteTimeline.publish(
+        TIMELINE_FRET_SEQ,
+        notes.slice(idx).map((n, k) => ({
+          stringIndex: n.stringIndex,
+          fret: n.fret,
+          midi: n.midi,
+          time: timelineStart + k * stepSec,
+        })),
+        timelineStart - stepSec * 0.5,
+      );
 
       const delayMs = Math.max(0, (noteTime - ctx.currentTime) * 1000);
       const visTimer = window.setTimeout(() => {

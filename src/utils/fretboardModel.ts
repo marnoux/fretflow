@@ -810,6 +810,53 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
   };
 }
 
+// ------------------------------------------------------------------ Position run
+
+export interface PositionRunNote {
+  stringIndex: number;
+  fret: number;
+  midi: number;
+}
+
+/**
+ * The notes of the position currently in focus, in the order a player would run
+ * them: up from the lowest string, each pitch once, then back down.
+ *
+ * Uses the highlighted cells of the island / chunk overlays when they are on,
+ * otherwise the in-scale notes of the active 5-fret position box.
+ */
+export function buildPositionRun(model: FretboardModel): PositionRunNote[] {
+  const overlay = model.focusOverlay;
+  const useHighlighted =
+    overlay === "island" || (overlay === "chunks" && model.chunkedPosition !== null);
+  const boxLo = model.positionBoxStart;
+  const boxHi = model.positionBoxStart + 4;
+
+  const candidates: PositionRunNote[] = [];
+  for (const row of model.cells) {
+    for (const cell of row) {
+      if (!cell.inScale || !cell.style) continue;
+      const include = useHighlighted
+        ? cell.style.opacity > 0.35
+        : cell.fret >= boxLo && cell.fret <= boxHi;
+      if (include) {
+        candidates.push({ stringIndex: cell.stringIndex, fret: cell.fret, midi: cell.midi });
+      }
+    }
+  }
+
+  // Lowest string first, frets ascending; skip pitches already played (they
+  // repeat across neighbouring strings at the edges of the box)
+  candidates.sort((a, b) => a.stringIndex - b.stringIndex || a.fret - b.fret);
+  const up: PositionRunNote[] = [];
+  for (const c of candidates) {
+    const last = up[up.length - 1];
+    if (!last || c.midi > last.midi) up.push(c);
+  }
+  if (up.length < 2) return up;
+  return [...up, ...up.slice(0, -1).reverse()];
+}
+
 // ------------------------------------------------------------------ Transient highlights
 
 export interface FretCellRef {

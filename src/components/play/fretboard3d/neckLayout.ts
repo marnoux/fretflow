@@ -188,6 +188,17 @@ export function isWoundString(layout: NeckLayout, stringIndex: number): boolean 
   return fromThinnest >= 3;
 }
 
+/** Height of the strings above the fretboard face (action rises toward the body) */
+export function stringHeight(layout: NeckLayout, x: number): number {
+  const t = Math.max(0, x) / layout.scaleLength;
+  return 1.75 + 1.1 * t;
+}
+
+/** Centre height of a note marker for `fret` (markers float just above the strings) */
+export function markerCenterY(layout: NeckLayout, fret: number): number {
+  return stringHeight(layout, noteX(layout, fret)) + 0.9 + markerDiameter(layout, fret) * 0.22;
+}
+
 /** Real-guitar inlay frets */
 export const SINGLE_INLAY_FRETS_3D = [3, 5, 7, 9, 15, 17, 19, 21];
 export const DOUBLE_INLAY_FRETS_3D = [12, 24];

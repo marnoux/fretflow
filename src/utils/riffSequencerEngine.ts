@@ -26,6 +26,7 @@ import {
   shouldUseFlats,
 } from "./musicTheory";
 import { midiToFrequency, midiToPitchClass } from "./tunings";
+import { audioTimeToTimeline } from "./noteTimeline";
 
 export interface ResolvedRiffNote {
   stringIndex: number;
@@ -522,6 +523,48 @@ export interface RiffSequencerConfig {
 
 const SCHEDULE_AHEAD_SEC = 0.11;
 const LOOKAHEAD_MS = 25;
+/** How many steps past the one just scheduled are projected for listeners */
+const PROJECTED_STEPS = 4;
+
+/** A step's resolved lead + optional harmony (pure; no audio) */
+function resolveStepVoices(
+  cfg: RiffSequencerConfig,
+  step: RiffStep | undefined,
+): { lead: ResolvedRiffNote | null; harmony: ResolvedHarmonyNote | null } {
+  if (!step) return { lead: null, harmony: null };
+  const lead = resolveRiffStepLead(step, cfg.tuning, cfg.rootPc, cfg.scale);
+  if (!lead) return { lead: null, harmony: null };
+  // Twin-Guitar 3rds: harmonize melodic steps; keep low pedal chugs tight & unison!
+  const harmony =
+    cfg.harmonizerEnabled && !lead.isChug
+      ? computeDiatonicThirdHarmony({
+          melodyMidi: lead.midi,
+          melodyStringIndex: lead.stringIndex,
+          melodyFret: lead.fret,
+          rootPc: cfg.rootPc,
+          scale: cfg.scale,
+          tuning: cfg.tuning,
+          direction: cfg.harmonyDirection,
+          maxFrets: cfg.maxFrets,
+        })
+      : null;
+  return { lead, harmony };
+}
+
+/** A step as reported to schedule listeners, on the note-timeline clock */
+export interface RiffScheduledStep {
+  /** Seconds on the note-timeline clock (when the step is heard) */
+  time: number;
+  lead: ResolvedRiffNote | null;
+  harmony: ResolvedHarmonyNote | null;
+  /** False for the step actually scheduled, true for look-ahead projections */
+  projected: boolean;
+}
+
+export type RiffScheduleListener = (
+  steps: RiffScheduledStep[],
+  stepSec: number,
+) => void;
 
 /**
  * Sample-accurate Web Audio 16-step Drop A Pedal-Point + Twin-Guitar Stereo Harmonizer engine.
@@ -541,6 +584,7 @@ export class RiffSequencerEngine {
 
   private config: RiffSequencerConfig;
   private onStepChange: (highlight: ActiveRiffHighlight | null) => void;
+  private scheduleListener: RiffScheduleListener | null = null;
 
   constructor(
     initialConfig: RiffSequencerConfig,
@@ -548,6 +592,14 @@ export class RiffSequencerEngine {
   ) {
     this.config = initialConfig;
     this.onStepChange = onStepChange;
+  }
+
+  /**
+   * Receives every scheduled step (plus a few projected next steps) ahead of
+   * time, e.g. so the 3D board's ball can start its hop before the note sounds.
+   */
+  public setScheduleListener(listener: RiffScheduleListener | null): void {
+    this.scheduleListener = listener;
   }
 
   public updateConfig(next: RiffSequencerConfig): void {
@@ -734,48 +786,37 @@ export class RiffSequencerEngine {
     }
 
     // 2. Lead Guitar (Guitar 1) + Twin-Guitar Diatonic 3rd Harmony (Guitar 2)
-    let lead: ResolvedRiffNote | null = null;
-    let harmony: ResolvedHarmonyNote | null = null;
+    const { lead, harmony } = resolveStepVoices(cfg, step);
 
-    if (step) {
-      lead = resolveRiffStepLead(step, cfg.tuning, cfg.rootPc, cfg.scale);
-      if (lead) {
-        const noteDur = lead.palmMute
-          ? Math.min(0.18, stepSec * 0.78)
-          : Math.max(0.16, stepSec * 1.15);
+    if (lead) {
+      const noteDur = lead.palmMute
+        ? Math.min(0.18, stepSec * 0.78)
+        : Math.max(0.16, stepSec * 1.15);
 
-        triggerHighGainNote(this.ctx, this.leadPan, midiToFrequency(lead.midi), {
-          time: scheduledTime,
-          duration: noteDur,
-          velocity: lead.isChug ? 0.86 : 0.88,
-          palmMute: lead.palmMute,
-        });
+      triggerHighGainNote(this.ctx, this.leadPan, midiToFrequency(lead.midi), {
+        time: scheduledTime,
+        duration: noteDur,
+        velocity: lead.isChug ? 0.86 : 0.88,
+        palmMute: lead.palmMute,
+      });
 
-        // Twin-Guitar 3rds: harmonize melodic steps; keep low pedal chugs tight & unison!
-        if (cfg.harmonizerEnabled && !lead.isChug) {
-          harmony = computeDiatonicThirdHarmony({
-            melodyMidi: lead.midi,
-            melodyStringIndex: lead.stringIndex,
-            melodyFret: lead.fret,
-            rootPc: cfg.rootPc,
-            scale: cfg.scale,
-            tuning: cfg.tuning,
-            direction: cfg.harmonyDirection,
-            maxFrets: cfg.maxFrets,
-          });
-          triggerHighGainNote(
-            this.ctx,
-            this.harmonyPan,
-            midiToFrequency(harmony.midi),
-            {
-              time: scheduledTime + 0.003,
-              duration: noteDur,
-              velocity: 0.74,
-              palmMute: lead.palmMute,
-            },
-          );
-        }
+      if (harmony) {
+        triggerHighGainNote(
+          this.ctx,
+          this.harmonyPan,
+          midiToFrequency(harmony.midi),
+          {
+            time: scheduledTime + 0.003,
+            duration: noteDur,
+            velocity: 0.74,
+            palmMute: lead.palmMute,
+          },
+        );
       }
+    }
+
+    if (this.scheduleListener) {
+      this.reportSchedule(stepIndex, scheduledTime, stepSec, lead, harmony);
     }
 
     // 3. Audio-synced visual highlight callback
@@ -792,6 +833,34 @@ export class RiffSequencerEngine {
       }
     }, delayMs);
     this.visualTimers.add(timerId);
+  }
+
+  private reportSchedule(
+    stepIndex: number,
+    scheduledTime: number,
+    stepSec: number,
+    lead: ResolvedRiffNote | null,
+    harmony: ResolvedHarmonyNote | null,
+  ): void {
+    if (!this.ctx || !this.scheduleListener) return;
+    const cfg = this.config;
+    const perfTime = audioTimeToTimeline(this.ctx, scheduledTime);
+    const steps: RiffScheduledStep[] = [
+      { time: perfTime, lead, harmony, projected: false },
+    ];
+    if (cfg.steps.length > 0) {
+      for (let k = 1; k <= PROJECTED_STEPS; k += 1) {
+        const idx = (stepIndex + k) % 16;
+        const voices = resolveStepVoices(cfg, cfg.steps[idx % cfg.steps.length]);
+        steps.push({
+          time: perfTime + k * stepSec,
+          lead: voices.lead,
+          harmony: voices.harmony,
+          projected: true,
+        });
+      }
+    }
+    this.scheduleListener(steps, stepSec);
   }
 
   private runLookahead = (): void => {
