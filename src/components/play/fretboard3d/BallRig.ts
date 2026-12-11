@@ -14,6 +14,13 @@ import {
   type TimelineVoice,
 } from "../../../utils/noteTimeline";
 import {
+  ballStateAt,
+  hopSquash,
+  landingKey,
+  settleBounce,
+  settleSquash,
+} from "../../../utils/ballMotion";
+import {
   markerCenterY,
   markerDiameter,
   noteX,
@@ -24,15 +31,6 @@ import {
 } from "./neckLayout";
 import { getGlowTexture, getRippleTexture, getShadowTexture } from "./textures";
 
-/** Longest a single hop lasts; longer gaps rest on the note first */
-const MAX_HOP_SEC = 1.1;
-/** Gaps longer than this split a run: the ball fades rather than flying across */
-const LINK_GAP_SEC = 2.2;
-/** How long before a fresh run's first note the ball drops in */
-const DROP_IN_SEC = 0.3;
-/** How long the ball stays on the last note before fading */
-const LINGER_SEC = 1.3;
-const FADE_SEC = 0.35;
 const TRAIL_COUNT = 9;
 
 const VOICE_COLORS: Record<TimelineVoice, { ball: number; light: number }> = {
@@ -51,7 +49,12 @@ class VoiceBall {
   readonly group = new THREE.Group();
   private readonly ball: THREE.Mesh<THREE.SphereGeometry, THREE.MeshPhysicalMaterial>;
   private readonly halo: THREE.Sprite;
-  private readonly light: THREE.PointLight;
+  /**
+   * Lives outside `group` and is never hidden (intensity 0 when idle): three.js
+   * only counts lights in visible groups, so toggling it would change the light
+   * count and recompile every lit material on the first note.
+   */
+  readonly light: THREE.PointLight;
   private readonly shadow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private readonly trail: THREE.Sprite[] = [];
   private readonly trailHistory: { pos: THREE.Vector3; t: number }[] = [];
@@ -114,8 +117,17 @@ class VoiceBall {
       this.trail.push(s);
       this.group.add(s);
     }
-    this.group.add(this.shadow, this.ball, this.halo, this.light);
+    this.group.add(this.shadow, this.ball, this.halo);
     this.group.visible = false;
+  }
+
+  /** Make everything renderable so shaders can be compiled ahead of time */
+  setCompileVisible(visible: boolean): void {
+    this.group.visible = visible;
+    this.ball.visible = visible;
+    this.halo.visible = visible;
+    this.shadow.visible = visible;
+    this.trail.forEach((s) => (s.visible = visible));
   }
 
   private setColors(source: string | null): void {
@@ -178,8 +190,7 @@ class VoiceBall {
     t: number,
     reducedMotion: boolean,
   ): boolean {
-    const { prev, next } = timeline.segment(this.voice, t);
-    const linked = Boolean(prev && next && next.time - prev.time <= LINK_GAP_SEC);
+    const { phase, landed } = ballStateAt(timeline, this.voice, t);
 
     let pos: THREE.Vector3 | null = null;
     let alpha = 1;
@@ -187,15 +198,13 @@ class VoiceBall {
     let radius = 2.3;
     let source: string | null = null;
 
-    if (prev && next && linked) {
-      const a = this.contactPoint(layout, prev);
-      const b = this.contactPoint(layout, next);
-      source = next.source;
-      radius = Math.min(markerDiameter(layout, prev.fret), markerDiameter(layout, next.fret)) * 0.36;
+    if (phase?.kind === "hop") {
+      const { from, to, u } = phase;
+      const a = this.contactPoint(layout, from);
+      const b = this.contactPoint(layout, to);
+      source = to.source;
+      radius = Math.min(markerDiameter(layout, from.fret), markerDiameter(layout, to.fret)) * 0.36;
       if (a && b) {
-        const hopStart = Math.max(prev.time, next.time - MAX_HOP_SEC);
-        const dur = next.time - hopStart;
-        const u = THREE.MathUtils.clamp((t - hopStart) / Math.max(1e-3, dur), 0, 1);
         if (reducedMotion) {
           pos = (u < 1 ? a : b).clone();
         } else {
@@ -204,47 +213,44 @@ class VoiceBall {
           // between (seen from above, height reads as moving up the neck)
           const height =
             THREE.MathUtils.clamp(3 + dist * 0.16, 3, 14) *
-            THREE.MathUtils.clamp(dur / 0.28, 0.45, 1);
+            THREE.MathUtils.clamp(phase.hopSec / 0.28, 0.45, 1);
           pos = a.clone().lerp(b, u);
           pos.y += height * 4 * u * (1 - u);
-          const sinceLand = t - prev.time;
-          squash = Math.max(0, 1 - sinceLand / 0.09) + Math.max(0, 1 - (next.time - t) / 0.05) * 0.5;
+          squash = hopSquash(phase.sinceLand, phase.untilLand);
         }
       }
-    } else if (next && next.time - t <= DROP_IN_SEC) {
+    } else if (phase?.kind === "drop") {
       // A fresh run: drop in from above onto the first note
-      const b = this.contactPoint(layout, next);
-      source = next.source;
-      radius = markerDiameter(layout, next.fret) * 0.36;
+      const b = this.contactPoint(layout, phase.to);
+      source = phase.to.source;
+      radius = markerDiameter(layout, phase.to.fret) * 0.36;
       if (b) {
-        const u = 1 - (next.time - t) / DROP_IN_SEC;
         pos = b.clone();
-        if (!reducedMotion) pos.y += 30 * (1 - u * u);
-        alpha = THREE.MathUtils.clamp(u * 2.5, 0, 1);
+        if (!reducedMotion) pos.y += 30 * (1 - phase.u * phase.u);
+        alpha = phase.alpha;
       }
-    } else if (prev && t - prev.time <= LINGER_SEC + FADE_SEC) {
+    } else if (phase?.kind === "settle") {
       // Run finished: settle with a couple of shrinking bounces, then fade
-      const a = this.contactPoint(layout, prev);
-      source = prev.source;
-      radius = markerDiameter(layout, prev.fret) * 0.36;
+      const a = this.contactPoint(layout, phase.at);
+      source = phase.at.source;
+      radius = markerDiameter(layout, phase.at.fret) * 0.36;
       if (a) {
-        const since = t - prev.time;
         pos = a.clone();
         if (!reducedMotion) {
-          pos.y += 7 * Math.abs(Math.sin((since * Math.PI) / 0.26)) * Math.exp(-since * 6);
-          squash = Math.max(0, 1 - since / 0.09);
+          pos.y += 7 * settleBounce(phase.since);
+          squash = settleSquash(phase.since);
         }
-        alpha = THREE.MathUtils.clamp(1 - (since - LINGER_SEC) / FADE_SEC, 0, 1);
+        alpha = phase.alpha;
       }
     }
 
     // Landing ripple, once per note
-    if (prev && t - prev.time < 0.25) {
-      const key = `${prev.source}|${prev.time.toFixed(4)}|${prev.stringIndex}|${prev.fret}`;
+    if (landed) {
+      const key = landingKey(landed);
       if (key !== this.lastLandedKey) {
         this.lastLandedKey = key;
-        this.setColors(prev.source);
-        if (!reducedMotion) this.spawnRipple(layout, prev, t);
+        this.setColors(landed.source);
+        if (!reducedMotion) this.spawnRipple(layout, landed, t);
       }
     }
 
@@ -340,8 +346,13 @@ export class BallRig {
     onTimelineChange: () => void,
   ) {
     this.balls = [new VoiceBall("lead"), new VoiceBall("harmony")];
-    this.balls.forEach((b) => this.group.add(b.group));
+    this.balls.forEach((b) => this.group.add(b.group, b.light));
     this.unsubscribe = timeline.subscribe(onTimelineChange);
+  }
+
+  /** Show every part (for shader pre-compilation); update() restores it */
+  setCompileVisible(visible: boolean): void {
+    this.balls.forEach((b) => b.setCompileVisible(visible));
   }
 
   setLayout(layout: NeckLayout): void {

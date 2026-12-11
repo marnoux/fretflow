@@ -81,6 +81,33 @@ export const PERSPECTIVE_TILT_MIN = 22;
 export const PERSPECTIVE_TILT_MAX = 80;
 export const PERSPECTIVE_TILT_DEFAULT = 46;
 
+/** One-tap viewing angles for the 3D board, named after how the guitar is held */
+export const PERSPECTIVE_TILT_PRESETS: readonly {
+  id: string;
+  label: string;
+  tiltDeg: number;
+  hint: string;
+}[] = [
+  {
+    id: "standing",
+    label: "Standing",
+    tiltDeg: 32,
+    hint: "Guitar on a strap: a shallow look down along the neck",
+  },
+  {
+    id: "seated",
+    label: "Seated",
+    tiltDeg: PERSPECTIVE_TILT_DEFAULT,
+    hint: "Guitar on your lap, looking down at the neck",
+  },
+  {
+    id: "overhead",
+    label: "Overhead",
+    tiltDeg: 70,
+    hint: "Almost straight down, closest to the 2D chart",
+  },
+];
+
 export type FretboardFocusOverlay =
   | "none"
   | "island"
@@ -286,6 +313,8 @@ export interface FretboardDisplaySettings {
   boardView: FretboardBoardView;
   /** 3D camera elevation above the fretboard, degrees */
   perspectiveTilt: number;
+  /** Show the bouncing note ball on the flat 2D board too */
+  showBallIn2D: boolean;
 }
 
 export interface ScalePlayerPersistedState {

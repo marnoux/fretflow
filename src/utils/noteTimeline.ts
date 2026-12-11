@@ -148,3 +148,13 @@ export class NoteTimeline {
 
 /** App-wide timeline for the Play tab */
 export const noteTimeline = new NoteTimeline();
+
+/** A tapped note's ball lands this long after the tap: a quick visible hop */
+const TAP_HOP_SEC = 0.08;
+
+/** Publish a tapped/clicked note so the ball hops to it */
+export function publishTapNote(stringIndex: number, fret: number, midi: number): void {
+  noteTimeline.publish("tap", [
+    { stringIndex, fret, midi, time: timelineNow() + TAP_HOP_SEC },
+  ]);
+}

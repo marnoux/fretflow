@@ -7,10 +7,8 @@ import {
   type PositionRunNote,
 } from "../../utils/fretboardModel";
 import { FretboardScene } from "./fretboard3d/FretboardScene";
-import { noteTimeline, timelineNow } from "../../utils/noteTimeline";
-
-/** A tapped note's ball lands this long after the tap: a quick visible hop */
-const TAP_HOP_SEC = 0.08;
+import { noteTimeline, publishTapNote } from "../../utils/noteTimeline";
+import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 
 export interface Fretboard3DProps extends FretboardProps {
   /** Camera elevation above the fretboard, in degrees */
@@ -21,22 +19,6 @@ export interface Fretboard3DProps extends FretboardProps {
   isPlayingSequence?: boolean;
   /** Play (or stop) the notes of the position in focus, low string to high */
   onPlayPositionRun?: (notes: readonly PositionRunNote[]) => void;
-}
-
-function usePrefersReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true,
-  );
-  useEffect(() => {
-    const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
-    if (!mq) return;
-    const onChange = () => setReduced(mq.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-  return reduced;
 }
 
 /**
@@ -83,14 +65,7 @@ export default function Fretboard3D(props: Fretboard3DProps) {
     if (typeof open !== "number") return;
     const midi = open + cell.fret;
     playRef.current(midi);
-    noteTimeline.publish("tap", [
-      {
-        stringIndex: cell.stringIndex,
-        fret: cell.fret,
-        midi,
-        time: timelineNow() + TAP_HOP_SEC,
-      },
-    ]);
+    publishTapNote(cell.stringIndex, cell.fret, midi);
   }, []);
 
   useEffect(() => {

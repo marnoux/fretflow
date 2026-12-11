@@ -57,6 +57,15 @@ import {
 import { BallRig } from "./BallRig";
 import { timelineNow, type NoteTimeline } from "../../../utils/noteTimeline";
 
+/** Highest device pixel ratio rendered (3x phones render at 2x) */
+const MAX_PIXEL_RATIO = 2;
+/** Pixel ratios stepped down through when animation runs slow */
+const PIXEL_RATIO_STEPS = [1.5, 1.25, 1];
+/** Frames per speed check, and the median frame time that counts as slow */
+const ADAPTIVE_SAMPLE_FRAMES = 48;
+const ADAPTIVE_SLOW_FRAME_MS = 26;
+const ADAPTIVE_SAMPLE_MS = 1500;
+
 /** Window of the note timeline the camera keeps in view while a run plays */
 const FOLLOW_PAST_SEC = 1.6;
 const FOLLOW_AHEAD_SEC = 2;
@@ -267,6 +276,16 @@ export class FretboardScene {
   private lastFrameMs = 0;
   private needsRender = true;
   private disposed = false;
+  /** False while the board is scrolled out of view: nothing renders */
+  private inView = true;
+  private readonly intersectionObserver: IntersectionObserver | null;
+  private shadersWarmed = false;
+
+  // Adaptive resolution: drop the pixel ratio a step when animation runs slow
+  private pixelRatio = 1;
+  private readonly frameSamples: number[] = [];
+  private frameSampleMs = 0;
+  private animatingLastFrame = false;
 
   constructor(
     container: HTMLElement,
@@ -281,7 +300,8 @@ export class FretboardScene {
       alpha: false,
       powerPreference: "default",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.pixelRatio = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+    this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -332,6 +352,19 @@ export class FretboardScene {
     this.focusRing.renderOrder = 3;
     this.focusRing.visible = false;
     this.scene.add(this.focusRing);
+
+    this.intersectionObserver =
+      typeof IntersectionObserver === "function"
+        ? new IntersectionObserver((entries) => {
+            const entry = entries[entries.length - 1];
+            if (!entry) return;
+            this.inView = entry.isIntersecting;
+            if (this.inView) this.invalidate();
+          })
+        : null;
+    this.intersectionObserver?.observe(container);
+    canvas.addEventListener("webglcontextlost", this.onContextLost);
+    canvas.addEventListener("webglcontextrestored", this.onContextRestored);
 
     canvas.addEventListener("pointerdown", this.onPointerDown);
     canvas.addEventListener("pointermove", this.onPointerMove);
@@ -389,6 +422,7 @@ export class FretboardScene {
     this.buildOverlays();
     this.ball.setLayout(this.layout);
     this.placeFocusRing();
+    this.warmShaders();
 
     this.focusFret = model.focusFret;
     if (!this.hasPlacedCamera) {
@@ -497,6 +531,9 @@ export class FretboardScene {
     canvas.removeEventListener("pointercancel", this.onPointerCancel);
     canvas.removeEventListener("pointerleave", this.onPointerLeave);
     canvas.removeEventListener("wheel", this.onWheel);
+    canvas.removeEventListener("webglcontextlost", this.onContextLost);
+    canvas.removeEventListener("webglcontextrestored", this.onContextRestored);
+    this.intersectionObserver?.disconnect();
     document.removeEventListener("visibilitychange", this.onVisibility);
     this.ball.dispose();
     this.focusRing.geometry.dispose();
@@ -512,7 +549,7 @@ export class FretboardScene {
   /** Request a frame; starts the loop if it was idle */
   invalidate(): void {
     this.needsRender = true;
-    if (!this.raf && !this.disposed && !document.hidden) {
+    if (!this.raf && !this.disposed && !document.hidden && this.inView) {
       this.lastFrameMs = performance.now();
       this.raf = requestAnimationFrame(this.frame);
     }
@@ -1196,6 +1233,47 @@ export class FretboardScene {
     this.desiredZoom = zoom;
   }
 
+  /**
+   * Compile every shader the board can need (ball, focus ring) up front, so the
+   * first played note doesn't stall while a phone compiles them.
+   */
+  private warmShaders(): void {
+    if (this.shadersWarmed) return;
+    this.shadersWarmed = true;
+    const ringWasVisible = this.focusRing.visible;
+    this.ball.setCompileVisible(true);
+    this.focusRing.visible = true;
+    try {
+      this.updateCamera(0);
+      this.renderer.compile(this.scene, this.camera);
+    } finally {
+      this.ball.setCompileVisible(false);
+      this.focusRing.visible = ringWasVisible;
+    }
+  }
+
+  /** Called per animation frame: step the resolution down if frames run slow */
+  private trackFrameTime(dtMs: number): void {
+    if (this.pixelRatio <= 1) return;
+    this.frameSamples.push(dtMs);
+    this.frameSampleMs += dtMs;
+    // Decide after a full window, or sooner when frames are slow
+    const enough =
+      this.frameSamples.length >= ADAPTIVE_SAMPLE_FRAMES ||
+      (this.frameSampleMs >= ADAPTIVE_SAMPLE_MS && this.frameSamples.length >= 12);
+    if (!enough) return;
+    this.frameSampleMs = 0;
+    const sorted = [...this.frameSamples].sort((a, b) => a - b);
+    const median = sorted[Math.floor(sorted.length / 2)];
+    this.frameSamples.length = 0;
+    if (median > ADAPTIVE_SLOW_FRAME_MS) {
+      const next = PIXEL_RATIO_STEPS.find((r) => r < this.pixelRatio - 0.01) ?? 1;
+      this.pixelRatio = next;
+      this.renderer.setPixelRatio(next);
+      this.renderer.setSize(this.width, this.height, false);
+    }
+  }
+
   private updateCamera(dt: number): boolean {
     const layout = this.layout;
     if (!layout) return false;
@@ -1270,9 +1348,15 @@ export class FretboardScene {
 
   private frame = (nowMs: number) => {
     this.raf = 0;
-    if (this.disposed) return;
-    const dt = Math.min(0.1, Math.max(0, (nowMs - this.lastFrameMs) / 1000));
+    if (this.disposed || !this.inView || this.renderer.getContext().isContextLost()) {
+      this.animatingLastFrame = false;
+      return;
+    }
+    const dtMs = nowMs - this.lastFrameMs;
+    const dt = Math.min(0.1, Math.max(0, dtMs / 1000));
     this.lastFrameMs = nowMs;
+    // Only back-to-back animation frames say anything about device speed
+    if (this.animatingLastFrame) this.trackFrameTime(dtMs);
 
     this.updateFollow();
     const cameraMoving = this.updateCamera(dt);
@@ -1282,7 +1366,9 @@ export class FretboardScene {
     this.renderer.render(this.scene, this.camera);
     this.needsRender = false;
 
+    this.animatingLastFrame = false;
     if (cameraMoving || ballActive || glowing || this.following || this.needsRender) {
+      this.animatingLastFrame = true;
       this.raf = requestAnimationFrame(this.frame);
     }
   };
@@ -1297,6 +1383,17 @@ export class FretboardScene {
     }
     return any && !this.view.reducedMotion;
   }
+
+  private onContextLost = () => {
+    // three.js prevents the default so the context can be restored
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+  };
+
+  private onContextRestored = () => {
+    // three.js re-creates its GL state; everything re-uploads on the next frame
+    this.invalidate();
+  };
 
   private onVisibility = () => {
     if (!document.hidden) this.invalidate();

@@ -1245,6 +1245,10 @@ export function ScalePlayerView({
                 voicing={state.voicing}
                 boardView={state.display.boardView}
                 perspectiveTilt={state.display.perspectiveTilt}
+                showBallIn2D={state.display.showBallIn2D}
+                onToggleBallIn2D={(showBallIn2D) =>
+                  handleUpdateDisplay({ showBallIn2D })
+                }
                 onChangePerspectiveTilt={(perspectiveTilt) =>
                   handleUpdateDisplay({ perspectiveTilt })
                 }

@@ -21,6 +21,8 @@ import {
 } from "../../utils/fretboardModel";
 import type { ActiveRiffHighlight } from "../../utils/riffSequencerEngine";
 import type { HearingFretCell } from "../../hooks/useScalePlayerAudio";
+import { publishTapNote } from "../../utils/noteTimeline";
+import { FretboardBall2D } from "./FretboardBall2D";
 
 export interface FretboardProps {
   rootPc: PitchClass;
@@ -114,6 +116,13 @@ export function Fretboard(props: FretboardProps) {
   } = props;
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [hoveredCell, setHoveredCell] = useState<FretCellRef | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const showBall = display.showBallIn2D;
+  /** Play a clicked note; with the 2D ball on, it also hops there */
+  const playNote = (stringIndex: number, fret: number, midi: number) => {
+    onPlayFretNote(midi);
+    if (showBall) publishTapNote(stringIndex, fret, midi);
+  };
 
   const model = useFretboardModel(props);
   const {
@@ -340,7 +349,8 @@ export function Fretboard(props: FretboardProps) {
             >
               <button
                 type="button"
-                onClick={() => onPlayFretNote(str.midi)}
+                data-fret-cell={`${str.stringIndex}:0`}
+                onClick={() => playNote(str.stringIndex, 0, str.midi)}
                 onMouseEnter={() =>
                   setHoveredCell({ stringIndex: str.stringIndex, fret: 0 })
                 }
@@ -424,6 +434,7 @@ export function Fretboard(props: FretboardProps) {
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Interactive Guitar Fretboard"
       className="relative rounded-2xl border border-zinc-800/90 bg-[#070709] p-2 sm:p-3 overflow-hidden"
     >
@@ -716,7 +727,8 @@ export function Fretboard(props: FretboardProps) {
                           <button
                             key={`cell-${str.visualIdx}-${fret}`}
                             type="button"
-                            onClick={() => onPlayFretNote(midi)}
+                            data-fret-cell={`${str.stringIndex}:${fret}`}
+                            onClick={() => playNote(str.stringIndex, fret, midi)}
                             onMouseEnter={() =>
                               setHoveredCell({
                                 stringIndex: str.stringIndex,
@@ -796,7 +808,8 @@ export function Fretboard(props: FretboardProps) {
                         <button
                           key={`cell-${str.visualIdx}-${fret}`}
                           type="button"
-                          onClick={() => onPlayFretNote(midi)}
+                          data-fret-cell={`${str.stringIndex}:${fret}`}
+                          onClick={() => playNote(str.stringIndex, fret, midi)}
                           onMouseEnter={() =>
                             setHoveredCell({
                               stringIndex: str.stringIndex,
@@ -881,6 +894,8 @@ export function Fretboard(props: FretboardProps) {
 
         {display.leftHanded && nutColumn}
       </div>
+
+      {showBall && <FretboardBall2D containerRef={sectionRef} scrollRef={scrollRef} />}
     </section>
   );
 }

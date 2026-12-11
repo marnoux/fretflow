@@ -8,6 +8,7 @@ import type {
 } from "../../types/scalePlayer";
 import {
   PERSPECTIVE_TILT_MAX,
+  PERSPECTIVE_TILT_PRESETS,
   PERSPECTIVE_TILT_MIN,
 } from "../../types/scalePlayer";
 
@@ -20,11 +21,13 @@ interface ViewSettingsPopoverProps {
   voicing: ChordVoicing;
   boardView: FretboardBoardView;
   perspectiveTilt: number;
+  showBallIn2D: boolean;
   onClose: () => void;
   onSelectLabelMode: (mode: FretboardLabelMode) => void;
   onSelectTargetDegree: (degree: TargetDegree) => void;
   onSelectFretCount: (count: FretCount) => void;
   onChangePerspectiveTilt: (tilt: number) => void;
+  onToggleBallIn2D: (show: boolean) => void;
 }
 
 const LABEL_OPTIONS: readonly { id: FretboardLabelMode; label: string }[] = [
@@ -59,11 +62,13 @@ export function ViewSettingsPopover({
   voicing,
   boardView,
   perspectiveTilt,
+  showBallIn2D,
   onClose,
   onSelectLabelMode,
   onSelectTargetDegree,
   onSelectFretCount,
   onChangePerspectiveTilt,
+  onToggleBallIn2D,
 }: ViewSettingsPopoverProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -193,6 +198,39 @@ export function ViewSettingsPopover({
         </div>
       </div>
 
+      {boardView === "flat" && (
+        <div className="mt-4">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+            Bouncing ball
+          </p>
+          <div className="mt-2 grid grid-cols-2 gap-1.5">
+            {[
+              { on: false, label: "Off" },
+              { on: true, label: "On" },
+            ].map((opt) => {
+              const active = showBallIn2D === opt.on;
+              return (
+                <button
+                  key={opt.label}
+                  id={`btn-ball-2d-${opt.on ? "on" : "off"}`}
+                  type="button"
+                  onClick={() => onToggleBallIn2D(opt.on)}
+                  aria-pressed={active}
+                  title="A ball hops through the notes as they play, like the 3D view"
+                  className={`min-h-9 rounded-xl border text-xs font-medium transition-colors touch-manipulation ${
+                    active
+                      ? "border-sky-400/60 bg-sky-400/15 text-sky-200"
+                      : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {boardView === "perspective" && (
         <div className="mt-4">
           <div className="flex items-center justify-between">
@@ -205,6 +243,28 @@ export function ViewSettingsPopover({
             <span className="font-mono text-[11px] text-zinc-400">
               {perspectiveTilt}°
             </span>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-1.5">
+            {PERSPECTIVE_TILT_PRESETS.map((preset) => {
+              const active = perspectiveTilt === preset.tiltDeg;
+              return (
+                <button
+                  key={preset.id}
+                  id={`btn-tilt-${preset.id}`}
+                  type="button"
+                  onClick={() => onChangePerspectiveTilt(preset.tiltDeg)}
+                  aria-pressed={active}
+                  title={`${preset.hint} (${preset.tiltDeg}°)`}
+                  className={`min-h-9 rounded-xl border px-2 text-xs font-medium transition-colors touch-manipulation ${
+                    active
+                      ? "border-sky-400/60 bg-sky-400/15 text-sky-200"
+                      : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 hover:text-zinc-100"
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })}
           </div>
           <input
             id="range-perspective-tilt"
