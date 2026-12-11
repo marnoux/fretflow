@@ -1304,6 +1304,10 @@ export function ScalePlayerView({
         <FretboardFocusBar
           rootPc={state.rootPc}
           activeScale={activeFretboardScale}
+          activeChord={activeChord}
+          voicing={state.voicing}
+          targetDegree={state.targetDegree}
+          fretboardView={state.fretboardView}
           tuning={state.tuning}
           display={state.display}
           isRiffLabOpen={isRiffLabOpen}

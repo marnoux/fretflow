@@ -12,10 +12,14 @@ import {
   Square,
 } from "lucide-react";
 import type {
+  ChordVoicing,
+  DiatonicChord,
   FretboardDisplaySettings,
   FretboardFocusOverlay,
+  FretboardViewMode,
   PitchClass,
   ScaleDefinition,
+  TargetDegree,
   TuningConfig,
 } from "../../types/scalePlayer";
 import type {
@@ -32,11 +36,16 @@ import {
   getSingleStringFretMap,
 } from "../../utils/dropAMetalTheory";
 import { formatRootName } from "../../utils/musicTheory";
+import { getSingleStringNotes } from "../../utils/fretboardModel";
 import { midiToNoteName } from "../../utils/tunings";
 
 interface FretboardFocusBarProps {
   rootPc: PitchClass;
   activeScale: ScaleDefinition;
+  activeChord?: DiatonicChord | null;
+  voicing: ChordVoicing;
+  targetDegree: TargetDegree;
+  fretboardView: FretboardViewMode;
   tuning: TuningConfig;
   display: FretboardDisplaySettings;
   isRiffLabOpen: boolean;
@@ -69,7 +78,7 @@ const FOCUS_MODES: readonly {
     label: "Island",
     shortLabel: "Island",
     icon: Grid2x2,
-    title: "Dim all strings except 2 or 3 adjacent strings in a 5-fret window",
+    title: "Isolate 1 full string or 2–3 adjacent strings in a 5-fret window",
   },
   {
     id: "chunks",
@@ -99,6 +108,10 @@ const QUICK_FRET_ANCHORS = [0, 3, 5, 7, 10, 12] as const;
 export function FretboardFocusBar({
   rootPc,
   activeScale,
+  activeChord = null,
+  voicing,
+  targetDegree,
+  fretboardView,
   tuning,
   display,
   isRiffLabOpen,
@@ -117,7 +130,11 @@ export function FretboardFocusBar({
   const maxStartFret = Math.max(0, display.fretCount - 4);
   const safeIslandSpan = Math.min(
     tuning.stringCount,
-    display.islandStringSpan === 3 ? 3 : 2,
+    display.islandStringSpan === 1
+      ? 1
+      : display.islandStringSpan === 3
+        ? 3
+        : 2,
   );
   const safeIslandLower = Math.max(
     0,
@@ -132,7 +149,7 @@ export function FretboardFocusBar({
     Math.min(Math.max(0, display.fretCount - 5), display.chunkAnchorFret),
   );
 
-  // Adjacent 2- or 3-string sets ordered low-to-high (e.g., 7-6..2-1 or 7-6-5..3-2-1)
+  // Adjacent 1-, 2-, or 3-string sets ordered low-to-high
   const stringSets = Array.from(
     { length: Math.max(1, tuning.stringCount - safeIslandSpan + 1) },
     (_, lowerIdx) => {
@@ -146,11 +163,32 @@ export function FretboardFocusBar({
       );
       return {
         lowerIdx,
-        label: guitarNums.join("–"),
-        tooltip: `Strings ${guitarNums.map((n, i) => `${n} (${noteNames[i]})`).join(", ")}`,
+        label:
+          safeIslandSpan === 1
+            ? `${guitarNums[0]} ${noteNames[0]}`
+            : guitarNums.join("–"),
+        tooltip:
+          safeIslandSpan === 1
+            ? `String ${guitarNums[0]} (${noteNames[0]}) — full neck horizontal scale`
+            : `Strings ${guitarNums.map((n, i) => `${n} (${noteNames[i]})`).join(", ")}`,
       };
     },
   );
+
+  const singleStringRun =
+    display.focusOverlay === "island" && safeIslandSpan === 1 && activeChord
+      ? getSingleStringNotes({
+          rootPc,
+          activeScale,
+          activeChord,
+          tuning,
+          voicing,
+          targetDegree,
+          fretboardView,
+          display,
+          stringIndex: safeIslandLower,
+        })
+      : null;
 
   const chunkSummary =
     display.focusOverlay === "chunks"
@@ -309,7 +347,7 @@ export function FretboardFocusBar({
         </div>
       </div>
 
-      {/* Contextual sub-bar for 2- or 3-String Island Isolation */}
+      {/* Contextual sub-bar for 1-, 2-, or 3-String Island Isolation */}
       {display.focusOverlay === "island" && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-400/30 bg-teal-500/[0.06] px-3 py-2 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -318,7 +356,7 @@ export function FretboardFocusBar({
               aria-label="Island string count"
               className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-950 p-0.5 mr-1"
             >
-              {([2, 3] as const).map((span) => {
+              {([1, 2, 3] as const).map((span) => {
                 const active = safeIslandSpan === span;
                 return (
                   <button
@@ -327,9 +365,11 @@ export function FretboardFocusBar({
                     type="button"
                     aria-pressed={active}
                     title={
-                      span === 2
-                        ? "Isolate 2 adjacent strings (tight legato & double-stops)"
-                        : "Isolate 3 adjacent strings (triad string sets & 1-octave phrases)"
+                      span === 1
+                        ? "Isolate 1 string across the whole neck (horizontal scale & intervals)"
+                        : span === 2
+                          ? "Isolate 2 adjacent strings in a 5-fret window (legato & double-stops)"
+                          : "Isolate 3 adjacent strings in a 5-fret window (triad string sets & 1-octave phrases)"
                     }
                     onClick={() =>
                       onUpdateDisplay({
@@ -352,7 +392,7 @@ export function FretboardFocusBar({
               })}
             </div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-300">
-              Strings:
+              {safeIslandSpan === 1 ? "String:" : "Strings:"}
             </span>
             {stringSets.map((set) => {
               const active = set.lowerIdx === safeIslandLower;
@@ -377,56 +417,102 @@ export function FretboardFocusBar({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              5-Fret Window:
-            </span>
-            <button
-              type="button"
-              aria-label={`Slide ${safeIslandSpan}-string island down 1 fret`}
-              disabled={safeIslandStart <= 0}
-              onClick={() =>
-                onUpdateDisplay({
-                  islandStartFret: Math.max(0, safeIslandStart - 1),
-                })
-              }
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 disabled:opacity-35"
-            >
-              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <span className="min-w-[4.5rem] text-center font-mono text-xs font-bold text-teal-200 tabular-nums">
-              Frets {safeIslandStart}–{safeIslandStart + 4}
-            </span>
-            <button
-              type="button"
-              aria-label={`Slide ${safeIslandSpan}-string island up 1 fret`}
-              disabled={safeIslandStart >= maxStartFret}
-              onClick={() =>
-                onUpdateDisplay({
-                  islandStartFret: Math.min(maxStartFret, safeIslandStart + 1),
-                })
-              }
-              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 disabled:opacity-35"
-            >
-              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
-            <div className="hidden md:flex items-center gap-1 pl-1">
-              {QUICK_FRET_ANCHORS.filter((f) => f <= maxStartFret).map((f) => (
+          {safeIslandSpan === 1 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {singleStringRun && singleStringRun.frets.length > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-950/80 px-2 py-1 font-mono text-[11px] text-teal-200 tabular-nums">
+                  <span className="font-sans text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Frets:
+                  </span>
+                  <span>{singleStringRun.frets.join(" · ")}</span>
+                </span>
+              )}
+              {singleStringRun && (
                 <button
-                  key={f}
+                  id="btn-play-single-string"
                   type="button"
-                  onClick={() => onUpdateDisplay({ islandStartFret: f })}
-                  className={`h-6 rounded-md px-1.5 font-mono text-[10px] font-semibold ${
-                    safeIslandStart === f
-                      ? "bg-teal-400/25 text-teal-200"
-                      : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                  disabled={singleStringRun.playbackNotes.length === 0}
+                  onClick={() =>
+                    onTogglePlayChunkNotes(singleStringRun.playbackNotes)
+                  }
+                  aria-pressed={isPlayingChunkNotes}
+                  title={
+                    isPlayingChunkNotes
+                      ? "Stop single-string playback"
+                      : "Play the highlighted notes up and down this string"
+                  }
+                  className={`inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors touch-manipulation disabled:opacity-40 ${
+                    isPlayingChunkNotes
+                      ? "border-teal-400/80 bg-teal-400/25 text-teal-100 shadow-[0_0_12px_rgba(45,212,191,0.22)]"
+                      : "border-teal-400/50 bg-zinc-950 text-teal-200 hover:bg-teal-400/15"
                   }`}
                 >
-                  {f}
+                  {isPlayingChunkNotes ? (
+                    <>
+                      <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                      <span>Stop</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                      <span>Play</span>
+                    </>
+                  )}
                 </button>
-              ))}
+              )}
             </div>
-          </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                5-Fret Window:
+              </span>
+              <button
+                type="button"
+                aria-label={`Slide ${safeIslandSpan}-string island down 1 fret`}
+                disabled={safeIslandStart <= 0}
+                onClick={() =>
+                  onUpdateDisplay({
+                    islandStartFret: Math.max(0, safeIslandStart - 1),
+                  })
+                }
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 disabled:opacity-35"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <span className="min-w-[4.5rem] text-center font-mono text-xs font-bold text-teal-200 tabular-nums">
+                Frets {safeIslandStart}–{safeIslandStart + 4}
+              </span>
+              <button
+                type="button"
+                aria-label={`Slide ${safeIslandSpan}-string island up 1 fret`}
+                disabled={safeIslandStart >= maxStartFret}
+                onClick={() =>
+                  onUpdateDisplay({
+                    islandStartFret: Math.min(maxStartFret, safeIslandStart + 1),
+                  })
+                }
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 disabled:opacity-35"
+              >
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              <div className="hidden md:flex items-center gap-1 pl-1">
+                {QUICK_FRET_ANCHORS.filter((f) => f <= maxStartFret).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => onUpdateDisplay({ islandStartFret: f })}
+                    className={`h-6 rounded-md px-1.5 font-mono text-[10px] font-semibold ${
+                      safeIslandStart === f
+                        ? "bg-teal-400/25 text-teal-200"
+                        : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

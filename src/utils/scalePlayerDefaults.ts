@@ -339,7 +339,11 @@ export function sanitizeScalePlayerState(
       ? rawVisibleDegrees
       : null;
   const islandStringSpan: IslandStringSpan =
-    rawDisplay.islandStringSpan === 3 ? 3 : 2;
+    rawDisplay.islandStringSpan === 1
+      ? 1
+      : rawDisplay.islandStringSpan === 3
+        ? 3
+        : 2;
 
   return {
     schemaVersion: Math.max(SCALE_PLAYER_SCHEMA_VERSION, rawSchemaVersion),

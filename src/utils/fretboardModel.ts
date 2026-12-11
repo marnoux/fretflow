@@ -619,11 +619,12 @@ export interface FretboardModel {
   /** Fret of the active 1-finger Drop A barre (0 = open strings), or null */
   dropBarreFret: number | null;
   focusOverlay: FretboardDisplaySettings["focusOverlay"];
-  /** Clamped 2- or 3-String Island geometry when the island overlay is active */
+  /** Clamped 1-, 2-, or 3-String Island geometry when the island overlay is active */
   island: {
     lowerStringIdx: number;
     stringSpan: number;
     startFret: number;
+    endFret: number;
   } | null;
   /** Clamped chunk anchor and 3NPS result when the chunks overlay is active */
   chunkAnchorFret: number;
@@ -682,7 +683,11 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
   const focusOverlay = display.focusOverlay;
   const safeIslandSpan = Math.min(
     tuning.stringCount,
-    display.islandStringSpan === 3 ? 3 : 2,
+    display.islandStringSpan === 1
+      ? 1
+      : display.islandStringSpan === 3
+        ? 3
+        : 2,
   );
   const safeIslandLower = Math.max(
     0,
@@ -692,6 +697,7 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
     0,
     Math.min(Math.max(0, totalFrets - 4), display.islandStartFret),
   );
+  const isFullSingleStringIsland = safeIslandSpan === 1;
   const safeChunkAnchor = Math.max(
     0,
     Math.min(Math.max(0, totalFrets - 5), display.chunkAnchorFret),
@@ -715,7 +721,9 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
 
   let focusFret: number;
   if (focusOverlay === "island") {
-    focusFret = Math.max(1, Math.min(totalFrets, safeIslandStart + 2));
+    focusFret = isFullSingleStringIsland
+      ? Math.round(totalFrets / 2)
+      : Math.max(1, Math.min(totalFrets, safeIslandStart + 2));
   } else if (focusOverlay === "chunks") {
     focusFret = Math.max(1, Math.min(totalFrets, safeChunkAnchor + 2));
   } else if (dropBarreFret !== null) {
@@ -828,7 +836,7 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
       const inIslandString =
         str.stringIndex >= safeIslandLower &&
         str.stringIndex < safeIslandLower + safeIslandSpan;
-      const inIslandFret = safeIslandStart === 0;
+      const inIslandFret = isFullSingleStringIsland || safeIslandStart === 0;
       if (!inIslandString || !inIslandFret) {
         style = { ...style, opacity: DIM_OPEN_ISLAND };
       }
@@ -972,7 +980,8 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
         str.stringIndex >= safeIslandLower &&
         str.stringIndex < safeIslandLower + safeIslandSpan;
       const inIslandFret =
-        fret >= safeIslandStart && fret <= safeIslandStart + 4;
+        isFullSingleStringIsland ||
+        (fret >= safeIslandStart && fret <= safeIslandStart + 4);
       if (!inIslandString || !inIslandFret) {
         style = { ...style, opacity: 0.14 };
       } else if (notePc === rootPc && !display.colourByDegree) {
@@ -1123,7 +1132,10 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
         ? {
             lowerStringIdx: safeIslandLower,
             stringSpan: safeIslandSpan,
-            startFret: safeIslandStart,
+            startFret: isFullSingleStringIsland ? 0 : safeIslandStart,
+            endFret: isFullSingleStringIsland
+              ? totalFrets
+              : Math.min(totalFrets, safeIslandStart + 4),
           }
         : null,
     chunkAnchorFret: safeChunkAnchor,
@@ -1139,6 +1151,88 @@ export interface PositionRunNote {
   stringIndex: number;
   fret: number;
   midi: number;
+}
+
+/**
+ * Computes the visible scale frets and ascending/descending playback run along
+ * a single string (respecting the active Chord / Pent / Safe / All or custom
+ * degree filter) for horizontal 1-string scale practice.
+ */
+export function getSingleStringNotes(params: {
+  rootPc: PitchClass;
+  activeScale: ScaleDefinition;
+  activeChord: DiatonicChord;
+  tuning: TuningConfig;
+  voicing: ChordVoicing;
+  targetDegree: TargetDegree;
+  fretboardView: FretboardViewMode;
+  display: Pick<
+    FretboardDisplaySettings,
+    "fretCount" | "palette" | "colourByDegree" | "moneyNotes" | "visibleDegrees"
+  >;
+  stringIndex: number;
+}): { frets: number[]; playbackNotes: PositionRunNote[] } {
+  const {
+    rootPc,
+    activeScale,
+    activeChord,
+    tuning,
+    voicing,
+    targetDegree,
+    fretboardView,
+    display,
+    stringIndex,
+  } = params;
+
+  const safeIdx = Math.max(0, Math.min(tuning.stringCount - 1, stringIndex));
+  const openMidi = tuning.midiNotes[safeIdx] ?? 40;
+  const preferFlats = shouldUseFlats(rootPc, activeScale);
+  const scalePitchSet = new Set<PitchClass>(
+    getScalePitchClasses(rootPc, activeScale),
+  );
+  const legend = buildScaleDegreeLegend({
+    rootPc,
+    activeScale,
+    activeChord,
+    voicing,
+    targetDegree,
+    fretboardView,
+    display,
+  });
+  const visibleDegreeSet = new Set<ScaleDegree>(
+    legend.items.filter((i) => i.isVisible).map((i) => i.degree),
+  );
+  const useExactChordTones =
+    legend.activeCustomDegrees === null && fretboardView === "chord";
+
+  const up: PositionRunNote[] = [];
+  for (let fret = 0; fret <= display.fretCount; fret += 1) {
+    const midi = openMidi + fret;
+    const notePc = midiToPitchClass(midi);
+    const info = classifyFretNote({
+      notePc,
+      fret,
+      scalePitchClasses: scalePitchSet,
+      scaleIntervals: activeScale.intervals,
+      activeChord,
+      voicing,
+      targetDegree,
+      positionBoxStart: 0,
+      preferFlats,
+    });
+    if (!info.inScale) continue;
+    const visible = useExactChordTones
+      ? info.isMoneyNote
+      : info.scaleDegree !== null && visibleDegreeSet.has(info.scaleDegree);
+    if (visible) {
+      up.push({ stringIndex: safeIdx, fret, midi });
+    }
+  }
+
+  const frets = up.map((n) => n.fret);
+  const playbackNotes =
+    up.length < 2 ? up : [...up, ...up.slice(0, -1).reverse()];
+  return { frets, playbackNotes };
 }
 
 /**

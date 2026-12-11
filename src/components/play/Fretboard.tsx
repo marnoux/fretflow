@@ -546,11 +546,11 @@ export function Fretboard(props: FretboardProps) {
                   );
                 })()}
 
-              {/* 2- or 3-String Island Isolation highlight frame */}
+              {/* 1-, 2-, or 3-String Island Isolation highlight frame */}
               {model.island && (() => {
-                const { startFret, lowerStringIdx, stringSpan } = model.island;
+                const { startFret, endFret, lowerStringIdx, stringSpan } = model.island;
                 const startGridFret = Math.max(1, startFret);
-                const endGridFret = Math.min(totalFrets, startFret + 4);
+                const endGridFret = Math.min(totalFrets, endFret);
                 const spanCols = Math.max(1, endGridFret - startGridFret + 1);
                 const leftColIdx = display.leftHanded
                   ? totalFrets - endGridFret

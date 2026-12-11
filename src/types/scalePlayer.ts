@@ -116,7 +116,7 @@ export type FretboardFocusOverlay =
   | "inlays"
   | "octaves";
 
-export type IslandStringSpan = 2 | 3;
+export type IslandStringSpan = 1 | 2 | 3;
 
 export type StringCount = 4 | 5 | 6 | 7 | 8 | 9;
 
@@ -306,7 +306,7 @@ export interface FretboardDisplaySettings {
   focusOverlay: FretboardFocusOverlay;
   /** Low-to-high index of lower string in Island mode (e.g. 0 = 7th+6th[+5th]) */
   islandLowerStringIdx: number;
-  /** Number of adjacent strings highlighted in Island mode (2 or 3) */
+  /** Number of adjacent strings highlighted in Island mode (1 = full string, 2 or 3 = 5-fret window) */
   islandStringSpan: IslandStringSpan;
   /** Starting fret of the 5-fret window in Island mode */
   islandStartFret: number;
