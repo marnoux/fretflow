@@ -8,6 +8,7 @@ import type {
   FretboardPalette,
   FretboardSoundPreset,
   FretboardViewMode,
+  IslandStringSpan,
   MixerState,
   PitchClass,
   PlayTimeSignature,
@@ -88,6 +89,7 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
       mirrorFifthString: false,
       focusOverlay: "none",
       islandLowerStringIdx: 0,
+      islandStringSpan: 2,
       islandStartFret: 5,
       chunkAnchorFret: 5,
       showColorTargets: false,
@@ -336,6 +338,8 @@ export function sanitizeScalePlayerState(
     rawVisibleDegrees && rawVisibleDegrees.length > 0
       ? rawVisibleDegrees
       : null;
+  const islandStringSpan: IslandStringSpan =
+    rawDisplay.islandStringSpan === 3 ? 3 : 2;
 
   return {
     schemaVersion: Math.max(SCALE_PLAYER_SCHEMA_VERSION, rawSchemaVersion),
@@ -411,10 +415,11 @@ export function sanitizeScalePlayerState(
         clamp(
           rawDisplay.islandLowerStringIdx,
           0,
-          Math.max(0, tuning.stringCount - 2),
+          Math.max(0, tuning.stringCount - islandStringSpan),
           defaults.display.islandLowerStringIdx,
         ),
       ),
+      islandStringSpan,
       islandStartFret: Math.round(
         clamp(
           rawDisplay.islandStartFret,

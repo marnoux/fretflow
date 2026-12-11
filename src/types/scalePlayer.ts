@@ -116,6 +116,8 @@ export type FretboardFocusOverlay =
   | "inlays"
   | "octaves";
 
+export type IslandStringSpan = 2 | 3;
+
 export type StringCount = 4 | 5 | 6 | 7 | 8 | 9;
 
 export interface TuningPreset {
@@ -302,9 +304,11 @@ export interface FretboardDisplaySettings {
   mirrorFifthString: boolean;
   /** Anti-overload ADHD focus overlay mode */
   focusOverlay: FretboardFocusOverlay;
-  /** Low-to-high index of lower string in 2-String Island mode (e.g. 0 = 7th+6th, 4 = 3rd+2nd) */
+  /** Low-to-high index of lower string in Island mode (e.g. 0 = 7th+6th[+5th]) */
   islandLowerStringIdx: number;
-  /** Starting fret of the 5-fret window in 2-String Island mode */
+  /** Number of adjacent strings highlighted in Island mode (2 or 3) */
+  islandStringSpan: IslandStringSpan;
+  /** Starting fret of the 5-fret window in Island mode */
   islandStartFret: number;
   /** Anchor fret for Chunked 3NPS Position Grouping (e.g. 5 = 5th position) */
   chunkAnchorFret: number;

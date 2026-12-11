@@ -340,6 +340,7 @@ function AuthenticatedApp() {
           display: {
             ...prev.display,
             focusOverlay: "island",
+            islandStringSpan: 2,
             islandLowerStringIdx: action.lowerStringIdx,
             islandStartFret: action.startFret,
           },

@@ -894,14 +894,14 @@ export class FretboardScene {
       );
     }
 
-    // 2-String Island frame
+    // 2- or 3-String Island frame
     if (model.island) {
-      const { startFret, lowerStringIdx } = model.island;
+      const { startFret, lowerStringIdx, stringSpan } = model.island;
       frame(
         Math.max(1, startFret),
         Math.min(layout.totalFrets, startFret + 4),
         lowerStringIdx,
-        lowerStringIdx + 1,
+        lowerStringIdx + stringSpan - 1,
         "#2dd4bf",
         0.08,
       );

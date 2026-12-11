@@ -546,9 +546,9 @@ export function Fretboard(props: FretboardProps) {
                   );
                 })()}
 
-              {/* 2-String Island Isolation highlight frame */}
+              {/* 2- or 3-String Island Isolation highlight frame */}
               {model.island && (() => {
-                const { startFret, lowerStringIdx } = model.island;
+                const { startFret, lowerStringIdx, stringSpan } = model.island;
                 const startGridFret = Math.max(1, startFret);
                 const endGridFret = Math.min(totalFrets, startFret + 4);
                 const spanCols = Math.max(1, endGridFret - startGridFret + 1);
@@ -556,7 +556,7 @@ export function Fretboard(props: FretboardProps) {
                   ? totalFrets - endGridFret
                   : startGridFret - 1;
                 const upperVisualIdx =
-                  tuning.stringCount - 1 - (lowerStringIdx + 1);
+                  tuning.stringCount - 1 - (lowerStringIdx + stringSpan - 1);
                 return (
                   <div
                     aria-hidden="true"
@@ -565,7 +565,7 @@ export function Fretboard(props: FretboardProps) {
                       left: `${(leftColIdx / totalFrets) * 100}%`,
                       width: `${(spanCols / totalFrets) * 100}%`,
                       top: upperVisualIdx * rowHeightPx + 2,
-                      height: rowHeightPx * 2 - 4,
+                      height: rowHeightPx * stringSpan - 4,
                     }}
                   />
                 );

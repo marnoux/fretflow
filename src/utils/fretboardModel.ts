@@ -619,8 +619,12 @@ export interface FretboardModel {
   /** Fret of the active 1-finger Drop A barre (0 = open strings), or null */
   dropBarreFret: number | null;
   focusOverlay: FretboardDisplaySettings["focusOverlay"];
-  /** Clamped 2-String Island geometry when the island overlay is active */
-  island: { lowerStringIdx: number; startFret: number } | null;
+  /** Clamped 2- or 3-String Island geometry when the island overlay is active */
+  island: {
+    lowerStringIdx: number;
+    stringSpan: number;
+    startFret: number;
+  } | null;
   /** Clamped chunk anchor and 3NPS result when the chunks overlay is active */
   chunkAnchorFret: number;
   chunkedPosition: ChunkedPositionResult | null;
@@ -676,9 +680,13 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
   );
 
   const focusOverlay = display.focusOverlay;
+  const safeIslandSpan = Math.min(
+    tuning.stringCount,
+    display.islandStringSpan === 3 ? 3 : 2,
+  );
   const safeIslandLower = Math.max(
     0,
-    Math.min(tuning.stringCount - 2, display.islandLowerStringIdx),
+    Math.min(tuning.stringCount - safeIslandSpan, display.islandLowerStringIdx),
   );
   const safeIslandStart = Math.max(
     0,
@@ -743,8 +751,8 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
             stringIndex === dropMirror.upperStringIdx),
         isDimmedByIsland:
           focusOverlay === "island" &&
-          stringIndex !== safeIslandLower &&
-          stringIndex !== safeIslandLower + 1,
+          (stringIndex < safeIslandLower ||
+            stringIndex >= safeIslandLower + safeIslandSpan),
       };
     });
 
@@ -818,8 +826,8 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
 
     if (style && focusOverlay === "island") {
       const inIslandString =
-        str.stringIndex === safeIslandLower ||
-        str.stringIndex === safeIslandLower + 1;
+        str.stringIndex >= safeIslandLower &&
+        str.stringIndex < safeIslandLower + safeIslandSpan;
       const inIslandFret = safeIslandStart === 0;
       if (!inIslandString || !inIslandFret) {
         style = { ...style, opacity: DIM_OPEN_ISLAND };
@@ -961,13 +969,13 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
 
     if (focusOverlay === "island") {
       const inIslandString =
-        str.stringIndex === safeIslandLower ||
-        str.stringIndex === safeIslandLower + 1;
+        str.stringIndex >= safeIslandLower &&
+        str.stringIndex < safeIslandLower + safeIslandSpan;
       const inIslandFret =
         fret >= safeIslandStart && fret <= safeIslandStart + 4;
       if (!inIslandString || !inIslandFret) {
         style = { ...style, opacity: 0.14 };
-      } else if (notePc === rootPc) {
+      } else if (notePc === rootPc && !display.colourByDegree) {
         style = {
           ...style,
           borderColor: "#2dd4bf",
@@ -1112,7 +1120,11 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
     focusOverlay,
     island:
       focusOverlay === "island"
-        ? { lowerStringIdx: safeIslandLower, startFret: safeIslandStart }
+        ? {
+            lowerStringIdx: safeIslandLower,
+            stringSpan: safeIslandSpan,
+            startFret: safeIslandStart,
+          }
         : null,
     chunkAnchorFret: safeChunkAnchor,
     chunkedPosition,

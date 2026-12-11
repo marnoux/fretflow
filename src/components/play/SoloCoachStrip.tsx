@@ -122,6 +122,7 @@ export function SoloCoachStrip({
     );
     onUpdateDisplay({
       focusOverlay: "island",
+      islandStringSpan: 2,
       islandLowerStringIdx: clampedLower,
       islandStartFret: island.startFret,
     });

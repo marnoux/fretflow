@@ -66,10 +66,10 @@ const FOCUS_MODES: readonly {
   },
   {
     id: "island",
-    label: "2-Str Island",
+    label: "Island",
     shortLabel: "Island",
     icon: Grid2x2,
-    title: "Dim all strings except 2 adjacent strings in a 5-fret window",
+    title: "Dim all strings except 2 or 3 adjacent strings in a 5-fret window",
   },
   {
     id: "chunks",
@@ -115,9 +115,13 @@ export function FretboardFocusBar({
   const coreMeta = DROP_A_CORE_BY_ID.get(activeScale.id);
   const rootName = formatRootName(rootPc, activeScale);
   const maxStartFret = Math.max(0, display.fretCount - 4);
+  const safeIslandSpan = Math.min(
+    tuning.stringCount,
+    display.islandStringSpan === 3 ? 3 : 2,
+  );
   const safeIslandLower = Math.max(
     0,
-    Math.min(tuning.stringCount - 2, display.islandLowerStringIdx),
+    Math.min(tuning.stringCount - safeIslandSpan, display.islandLowerStringIdx),
   );
   const safeIslandStart = Math.max(
     0,
@@ -128,18 +132,22 @@ export function FretboardFocusBar({
     Math.min(Math.max(0, display.fretCount - 5), display.chunkAnchorFret),
   );
 
-  // Adjacent string pairs ordered low-to-high (e.g., 7-6, 6-5, 5-4, 4-3, 3-2, 2-1)
-  const stringPairs = Array.from(
-    { length: Math.max(1, tuning.stringCount - 1) },
+  // Adjacent 2- or 3-string sets ordered low-to-high (e.g., 7-6..2-1 or 7-6-5..3-2-1)
+  const stringSets = Array.from(
+    { length: Math.max(1, tuning.stringCount - safeIslandSpan + 1) },
     (_, lowerIdx) => {
-      const lowerNum = tuning.stringCount - lowerIdx;
-      const upperNum = tuning.stringCount - (lowerIdx + 1);
-      const lowerName = midiToNoteName(tuning.midiNotes[lowerIdx] ?? 40);
-      const upperName = midiToNoteName(tuning.midiNotes[lowerIdx + 1] ?? 45);
+      const indices = Array.from(
+        { length: safeIslandSpan },
+        (__, offset) => lowerIdx + offset,
+      );
+      const guitarNums = indices.map((idx) => tuning.stringCount - idx);
+      const noteNames = indices.map((idx) =>
+        midiToNoteName(tuning.midiNotes[idx] ?? 40),
+      );
       return {
         lowerIdx,
-        label: `${lowerNum}–${upperNum}`,
-        tooltip: `Strings ${lowerNum} (${lowerName}) & ${upperNum} (${upperName})`,
+        label: guitarNums.join("–"),
+        tooltip: `Strings ${guitarNums.map((n, i) => `${n} (${noteNames[i]})`).join(", ")}`,
       };
     },
   );
@@ -301,23 +309,61 @@ export function FretboardFocusBar({
         </div>
       </div>
 
-      {/* Contextual sub-bar for 2-String Island Isolation */}
+      {/* Contextual sub-bar for 2- or 3-String Island Isolation */}
       {display.focusOverlay === "island" && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-400/30 bg-teal-500/[0.06] px-3 py-2 text-xs">
           <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="Island string count"
+              className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-950 p-0.5 mr-1"
+            >
+              {([2, 3] as const).map((span) => {
+                const active = safeIslandSpan === span;
+                return (
+                  <button
+                    key={span}
+                    id={`btn-island-span-${span}`}
+                    type="button"
+                    aria-pressed={active}
+                    title={
+                      span === 2
+                        ? "Isolate 2 adjacent strings (tight legato & double-stops)"
+                        : "Isolate 3 adjacent strings (triad string sets & 1-octave phrases)"
+                    }
+                    onClick={() =>
+                      onUpdateDisplay({
+                        islandStringSpan: span,
+                        islandLowerStringIdx: Math.min(
+                          Math.max(0, tuning.stringCount - span),
+                          safeIslandLower,
+                        ),
+                      })
+                    }
+                    className={`h-6 rounded-md px-2 text-[11px] font-semibold transition-colors touch-manipulation ${
+                      active
+                        ? "bg-teal-400/25 text-teal-100 shadow-sm"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {span} str
+                  </button>
+                );
+              })}
+            </div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-300">
               Strings:
             </span>
-            {stringPairs.map((pair) => {
-              const active = pair.lowerIdx === safeIslandLower;
+            {stringSets.map((set) => {
+              const active = set.lowerIdx === safeIslandLower;
               return (
                 <button
-                  key={pair.lowerIdx}
+                  key={set.lowerIdx}
                   type="button"
-                  title={pair.tooltip}
+                  title={set.tooltip}
                   aria-pressed={active}
                   onClick={() =>
-                    onUpdateDisplay({ islandLowerStringIdx: pair.lowerIdx })
+                    onUpdateDisplay({ islandLowerStringIdx: set.lowerIdx })
                   }
                   className={`h-7 rounded-lg border px-2 font-mono text-[11px] font-semibold transition-colors touch-manipulation ${
                     active
@@ -325,7 +371,7 @@ export function FretboardFocusBar({
                       : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
                   }`}
                 >
-                  {pair.label}
+                  {set.label}
                 </button>
               );
             })}
@@ -337,7 +383,7 @@ export function FretboardFocusBar({
             </span>
             <button
               type="button"
-              aria-label="Slide 2-string island down 1 fret"
+              aria-label={`Slide ${safeIslandSpan}-string island down 1 fret`}
               disabled={safeIslandStart <= 0}
               onClick={() =>
                 onUpdateDisplay({
@@ -353,7 +399,7 @@ export function FretboardFocusBar({
             </span>
             <button
               type="button"
-              aria-label="Slide 2-string island up 1 fret"
+              aria-label={`Slide ${safeIslandSpan}-string island up 1 fret`}
               disabled={safeIslandStart >= maxStartFret}
               onClick={() =>
                 onUpdateDisplay({
