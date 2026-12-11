@@ -2,8 +2,13 @@ import { useEffect, useRef, type RefObject } from "react";
 import type {
   ChordVoicing,
   FretCount,
+  FretboardBoardView,
   FretboardLabelMode,
   TargetDegree,
+} from "../../types/scalePlayer";
+import {
+  PERSPECTIVE_TILT_MAX,
+  PERSPECTIVE_TILT_MIN,
 } from "../../types/scalePlayer";
 
 interface ViewSettingsPopoverProps {
@@ -13,10 +18,13 @@ interface ViewSettingsPopoverProps {
   targetDegree: TargetDegree;
   fretCount: FretCount;
   voicing: ChordVoicing;
+  boardView: FretboardBoardView;
+  perspectiveTilt: number;
   onClose: () => void;
   onSelectLabelMode: (mode: FretboardLabelMode) => void;
   onSelectTargetDegree: (degree: TargetDegree) => void;
   onSelectFretCount: (count: FretCount) => void;
+  onChangePerspectiveTilt: (tilt: number) => void;
 }
 
 const LABEL_OPTIONS: readonly { id: FretboardLabelMode; label: string }[] = [
@@ -49,10 +57,13 @@ export function ViewSettingsPopover({
   targetDegree,
   fretCount,
   voicing,
+  boardView,
+  perspectiveTilt,
   onClose,
   onSelectLabelMode,
   onSelectTargetDegree,
   onSelectFretCount,
+  onChangePerspectiveTilt,
 }: ViewSettingsPopoverProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -181,6 +192,36 @@ export function ViewSettingsPopover({
           })}
         </div>
       </div>
+
+      {boardView === "perspective" && (
+        <div className="mt-4">
+          <div className="flex items-center justify-between">
+            <label
+              htmlFor="range-perspective-tilt"
+              className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400"
+            >
+              3D viewing angle
+            </label>
+            <span className="font-mono text-[11px] text-zinc-400">
+              {perspectiveTilt}°
+            </span>
+          </div>
+          <input
+            id="range-perspective-tilt"
+            type="range"
+            min={PERSPECTIVE_TILT_MIN}
+            max={PERSPECTIVE_TILT_MAX}
+            step={1}
+            value={perspectiveTilt}
+            onChange={(e) => onChangePerspectiveTilt(Number(e.target.value))}
+            className="mt-2 w-full accent-sky-400"
+          />
+          <div className="mt-1 flex justify-between text-[10px] text-zinc-500">
+            <span>Looking along the neck</span>
+            <span>From above</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

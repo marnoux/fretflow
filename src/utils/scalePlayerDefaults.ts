@@ -15,6 +15,11 @@ import type {
   StringCount,
   TargetDegree,
 } from "../types/scalePlayer";
+import {
+  PERSPECTIVE_TILT_DEFAULT,
+  PERSPECTIVE_TILT_MAX,
+  PERSPECTIVE_TILT_MIN,
+} from "../types/scalePlayer";
 import { PLAY_TIME_SIGNATURES, SCALE_BY_ID } from "./musicTheory";
 import { createDefaultTuningConfig } from "./tunings";
 import {
@@ -85,6 +90,8 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
       islandStartFret: 5,
       chunkAnchorFret: 5,
       showColorTargets: false,
+      boardView: "flat",
+      perspectiveTilt: PERSPECTIVE_TILT_DEFAULT,
     },
     riffLab: createDefaultRiffLabState(),
     hasDismissedStartTip: false,
@@ -374,6 +381,16 @@ export function sanitizeScalePlayerState(
         ),
       ),
       showColorTargets: Boolean(rawDisplay.showColorTargets),
+      boardView:
+        rawDisplay.boardView === "perspective" ? "perspective" : "flat",
+      perspectiveTilt: Math.round(
+        clamp(
+          rawDisplay.perspectiveTilt,
+          PERSPECTIVE_TILT_MIN,
+          PERSPECTIVE_TILT_MAX,
+          defaults.display.perspectiveTilt,
+        ),
+      ),
     },
     riffLab: sanitizeRiffLabState(obj.riffLab),
     hasDismissedStartTip: Boolean(obj.hasDismissedStartTip),

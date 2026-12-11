@@ -74,6 +74,13 @@ export type FretboardSoundPreset = "piano" | "guitar" | "high-gain";
 export type FretboardPalette = "classic" | "original" | "ember";
 export type FretCount = 12 | 24;
 
+/** Flat 2D diagram, or the 3D "player's view" of the neck */
+export type FretboardBoardView = "flat" | "perspective";
+
+export const PERSPECTIVE_TILT_MIN = 22;
+export const PERSPECTIVE_TILT_MAX = 80;
+export const PERSPECTIVE_TILT_DEFAULT = 46;
+
 export type FretboardFocusOverlay =
   | "none"
   | "island"
@@ -275,6 +282,10 @@ export interface FretboardDisplaySettings {
   chunkAnchorFret: number;
   /** Highlight scale-specific color tension targets (e.g. ♭2 → 1, 7 → 1) on the fretboard */
   showColorTargets: boolean;
+  /** Flat 2D board or 3D player's-view board */
+  boardView: FretboardBoardView;
+  /** 3D camera elevation above the fretboard, degrees */
+  perspectiveTilt: number;
 }
 
 export interface ScalePlayerPersistedState {

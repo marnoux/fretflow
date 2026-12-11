@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   ChevronDown,
   Dices,
@@ -58,6 +66,9 @@ import { ChordDeck } from "./ChordDeck";
 import { ScaleSelectorDrawer } from "./ScaleSelectorDrawer";
 import { JamScalesDialog } from "./JamScalesDialog";
 import { ViewSettingsPopover } from "./ViewSettingsPopover";
+
+// three.js is only downloaded when the 3D player's view is switched on
+const Fretboard3D = lazy(() => import("./Fretboard3D"));
 import { BeatSettingsPopover } from "./BeatSettingsPopover";
 import { VoicingSettingsPopover } from "./VoicingSettingsPopover";
 import { ProgressionDrawer } from "./ProgressionDrawer";
@@ -857,6 +868,16 @@ export function ScalePlayerView({
       } else if (lower === "v") {
         e.preventDefault();
         setIsMixerOpen((v) => !v);
+      } else if (lower === "p") {
+        e.preventDefault();
+        setState((prev) => ({
+          ...prev,
+          display: {
+            ...prev.display,
+            boardView:
+              prev.display.boardView === "perspective" ? "flat" : "perspective",
+          },
+        }));
       }
     };
 
@@ -1028,8 +1049,44 @@ export function ScalePlayerView({
             </button>
           </div>
 
-          {/* Right group: Safe / All toggle + View popover button */}
+          {/* Right group: 2D / 3D + Safe / All toggles + View popover button */}
           <div className="flex items-center gap-2">
+            {/* Flat 2D diagram / 3D player's view */}
+            <div
+              role="group"
+              aria-label="Fretboard perspective"
+              className="inline-flex h-10 items-center rounded-full border border-zinc-800 bg-zinc-900 p-1"
+            >
+              <button
+                id="btn-board-2d"
+                type="button"
+                aria-pressed={state.display.boardView === "flat"}
+                onClick={() => handleUpdateDisplay({ boardView: "flat" })}
+                title="Flat fretboard diagram (P)"
+                className={`h-8 rounded-full px-3 text-xs font-semibold transition-colors touch-manipulation ${
+                  state.display.boardView === "flat"
+                    ? "bg-zinc-700/90 text-zinc-100 shadow-sm"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                2D
+              </button>
+              <button
+                id="btn-board-3d"
+                type="button"
+                aria-pressed={state.display.boardView === "perspective"}
+                onClick={() => handleUpdateDisplay({ boardView: "perspective" })}
+                title="3D player's view — the neck as you see it on your own guitar (P)"
+                className={`h-8 rounded-full px-3 text-xs font-semibold transition-colors touch-manipulation ${
+                  state.display.boardView === "perspective"
+                    ? "bg-sky-500/20 text-sky-200 shadow-sm"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                3D
+              </button>
+            </div>
+
             {/* Safe / All segmented control */}
             <div
               role="group"
@@ -1094,6 +1151,11 @@ export function ScalePlayerView({
                 targetDegree={state.targetDegree}
                 fretCount={state.display.fretCount}
                 voicing={state.voicing}
+                boardView={state.display.boardView}
+                perspectiveTilt={state.display.perspectiveTilt}
+                onChangePerspectiveTilt={(perspectiveTilt) =>
+                  handleUpdateDisplay({ perspectiveTilt })
+                }
                 onClose={() => setIsViewPopoverOpen(false)}
                 onSelectLabelMode={(labelMode) =>
                   setState((prev) => ({ ...prev, labelMode }))
@@ -1151,29 +1213,43 @@ export function ScalePlayerView({
           />
         )}
 
-        {/* Interactive Multi-String Fretboard */}
-        {activeChord && (
-          <Fretboard
-            rootPc={state.rootPc}
-            activeScale={activeFretboardScale}
-            activeChord={activeChord}
-            tuning={state.tuning}
-            voicing={state.voicing}
-            fretboardView={state.fretboardView}
-            labelMode={state.labelMode}
-            targetDegree={state.targetDegree}
-            neckLocked={state.neckLocked}
-            display={state.display}
-            hearingMidi={audio.hearingMidi}
-            hearingCell={audio.hearingCell}
-            flashedMidi={audio.flashedMidi}
-            activeRiffHighlight={activeRiffHighlight}
-            onToggleNeckLock={() =>
-              setState((prev) => ({ ...prev, neckLocked: !prev.neckLocked }))
-            }
-            onPlayFretNote={audio.triggerFretNote}
-          />
-        )}
+        {/* Interactive Multi-String Fretboard (flat 2D diagram or 3D player's view) */}
+        {activeChord &&
+          (() => {
+            const fretboardProps = {
+              rootPc: state.rootPc,
+              activeScale: activeFretboardScale,
+              activeChord,
+              tuning: state.tuning,
+              voicing: state.voicing,
+              fretboardView: state.fretboardView,
+              labelMode: state.labelMode,
+              targetDegree: state.targetDegree,
+              neckLocked: state.neckLocked,
+              display: state.display,
+              hearingMidi: audio.hearingMidi,
+              hearingCell: audio.hearingCell,
+              flashedMidi: audio.flashedMidi,
+              activeRiffHighlight,
+              onToggleNeckLock: () =>
+                setState((prev) => ({ ...prev, neckLocked: !prev.neckLocked })),
+              onPlayFretNote: audio.triggerFretNote,
+            };
+            return state.display.boardView === "perspective" ? (
+              <Suspense fallback={<Fretboard {...fretboardProps} />}>
+                <Fretboard3D
+                  {...fretboardProps}
+                  tiltDeg={state.display.perspectiveTilt}
+                  onUnsupported={() => {
+                    handleUpdateDisplay({ boardView: "flat" });
+                    showToast("3D view isn't supported on this device");
+                  }}
+                />
+              </Suspense>
+            ) : (
+              <Fretboard {...fretboardProps} />
+            );
+          })()}
 
         {/* Pedal-Point Riff Builder + Diatonic 3rd Harmonizer + 1-Finger Barres */}
         {isRiffLabOpen && (

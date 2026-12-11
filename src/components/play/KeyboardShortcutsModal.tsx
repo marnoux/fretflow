@@ -19,6 +19,7 @@ const PLAY_SHORTCUTS: readonly { label: string; keys: string }[] = [
   { label: "Drone / power / triad / 7th", keys: "T" },
   { label: "Metronome / beat", keys: "M" },
   { label: "Lock the neck", keys: "L" },
+  { label: "2D / 3D player's view", keys: "P" },
   { label: "Surprise me", keys: "D" },
 ];
 
