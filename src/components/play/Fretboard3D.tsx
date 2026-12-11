@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Crosshair, Lock, Minus, Play, Plus, Square, Unlock } from "lucide-react";
 import { useFretboardModel, type FretboardProps } from "./Fretboard";
 import {
@@ -77,26 +77,29 @@ export default function Fretboard3D(props: Fretboard3DProps) {
   const unsupportedRef = useRef(onUnsupported);
   unsupportedRef.current = onUnsupported;
 
+  /** Play a note from a tap or the keyboard; the ball makes a quick hop to it */
+  const playCell = useCallback((cell: FretCellRef) => {
+    const open = tuningRef.current.midiNotes[cell.stringIndex];
+    if (typeof open !== "number") return;
+    const midi = open + cell.fret;
+    playRef.current(midi);
+    noteTimeline.publish("tap", [
+      {
+        stringIndex: cell.stringIndex,
+        fret: cell.fret,
+        midi,
+        time: timelineNow() + TAP_HOP_SEC,
+      },
+    ]);
+  }, []);
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     let scene: FretboardScene;
     try {
       scene = new FretboardScene(el, {
-        onTapCell: (cell) => {
-          const open = tuningRef.current.midiNotes[cell.stringIndex];
-          if (typeof open !== "number") return;
-          const midi = open + cell.fret;
-          playRef.current(midi);
-          noteTimeline.publish("tap", [
-            {
-              stringIndex: cell.stringIndex,
-              fret: cell.fret,
-              midi,
-              time: timelineNow() + TAP_HOP_SEC,
-            },
-          ]);
-        },
+        onTapCell: playCell,
         onHoverCell: setHoveredCell,
         onManualViewChange: setIsManualView,
       }, noteTimeline);
@@ -110,7 +113,7 @@ export default function Fretboard3D(props: Fretboard3DProps) {
       scene.dispose();
       sceneRef.current = null;
     };
-  }, []);
+  }, [playCell]);
 
   useEffect(() => {
     sceneRef.current?.setBoard(model, tuning, display);
@@ -137,6 +140,16 @@ export default function Fretboard3D(props: Fretboard3DProps) {
 
   const positionRun = useMemo(() => buildPositionRun(model), [model]);
 
+  // Tooltip for the note under the pointer (the 2D board's per-note titles)
+  const hoveredTitle = useMemo(() => {
+    if (!hoveredCell) return undefined;
+    for (const row of model.cells) {
+      const cell = row[hoveredCell.fret];
+      if (cell && cell.stringIndex === hoveredCell.stringIndex) return cell.title;
+    }
+    return undefined;
+  }, [hoveredCell, model]);
+
   const controlBtn =
     "inline-flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900/85 text-zinc-400 backdrop-blur transition-colors hover:border-zinc-700 hover:text-zinc-100 touch-manipulation";
 
@@ -147,9 +160,29 @@ export default function Fretboard3D(props: Fretboard3DProps) {
     >
       <div
         ref={containerRef}
+        title={hoveredTitle}
         className="relative w-full aspect-[1.3/1] sm:aspect-[2.35/1]"
         style={{ minHeight: 260, maxHeight: 480 }}
       />
+
+      {/* Every note as a real button for keyboard and screen-reader users: they
+          stay invisible and the 3D board draws a ring on the focused note */}
+      {!failed && (
+        <div role="group" aria-label="Fretboard notes" className="sr-only">
+          {model.cells.map((row) =>
+            row.map((cell) => (
+              <button
+                key={`kb-${cell.stringIndex}-${cell.fret}`}
+                type="button"
+                aria-label={cell.ariaLabel}
+                onClick={() => playCell(cell)}
+                onFocus={() => sceneRef.current?.setFocusCell(cell)}
+                onBlur={() => sceneRef.current?.setFocusCell(null)}
+              />
+            )),
+          )}
+        </div>
+      )}
 
       {failed && (
         <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-zinc-400">

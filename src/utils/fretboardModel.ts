@@ -363,6 +363,8 @@ export interface FretboardModel {
   chunkAnchorFret: number;
   chunkedPosition: ChunkedPositionResult | null;
   octaveSegments: OctavePathSegment[] | null;
+  /** Symbol of the active chord (e.g. "A5"), for overlay badges */
+  chordSymbol: string;
 }
 
 // ------------------------------------------------------------------ Builder
@@ -807,6 +809,7 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
     chunkAnchorFret: safeChunkAnchor,
     chunkedPosition,
     octaveSegments,
+    chordSymbol: activeChord.symbol,
   };
 }
 

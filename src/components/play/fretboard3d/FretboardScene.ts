@@ -252,6 +252,9 @@ export class FretboardScene {
   private hasPlacedCamera = false;
   /** True while the camera is framing a playing run (see updateFollow) */
   private following = false;
+  /** Keyboard focus ring (the note buttons behind the canvas are invisible) */
+  private readonly focusRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private focusCell: FretCellRef | null = null;
 
   // Pointer interaction
   private pointers = new Map<number, { x: number; y: number }>();
@@ -317,6 +320,19 @@ export class FretboardScene {
     this.ball = new BallRig(timeline, () => this.invalidate());
     this.scene.add(this.ball.group);
 
+    this.focusRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.6, 0.74, 48),
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.focusRing.renderOrder = 3;
+    this.focusRing.visible = false;
+    this.scene.add(this.focusRing);
+
     canvas.addEventListener("pointerdown", this.onPointerDown);
     canvas.addEventListener("pointermove", this.onPointerMove);
     canvas.addEventListener("pointerup", this.onPointerUp);
@@ -372,6 +388,7 @@ export class FretboardScene {
     this.buildMarkers();
     this.buildOverlays();
     this.ball.setLayout(this.layout);
+    this.placeFocusRing();
 
     this.focusFret = model.focusFret;
     if (!this.hasPlacedCamera) {
@@ -414,6 +431,55 @@ export class FretboardScene {
     this.invalidate();
   }
 
+  /**
+   * Show keyboard focus on a note (null hides it) and bring it into view if
+   * it is off screen.
+   */
+  setFocusCell(cell: FretCellRef | null): void {
+    this.focusCell = cell;
+    this.placeFocusRing();
+    const layout = this.layout;
+    if (cell && layout) {
+      const x = noteX(layout, cell.fret);
+      const half = this.visibleHalfSpan(this.desiredZoom) * 0.85;
+      const current = neckXFromWorld(layout, this.desiredTargetX);
+      if (x < current - half || x > current + half) {
+        const centre = THREE.MathUtils.clamp(current, x - half, x + half);
+        this.desiredTargetX = worldX(layout, centre);
+      }
+    }
+    this.invalidate();
+  }
+
+  private placeFocusRing(): void {
+    const layout = this.layout;
+    const cell = this.focusCell;
+    const rec =
+      cell &&
+      this.markers.find(
+        (m) => m.cell.stringIndex === cell.stringIndex && m.cell.fret === cell.fret,
+      );
+    if (!layout || !cell || !rec) {
+      this.focusRing.visible = false;
+      return;
+    }
+    const d = rec.baseDiameter * 1.18;
+    this.focusRing.position.copy(rec.mesh.position);
+    this.focusRing.position.y += 0.05;
+    this.focusRing.rotation.x = this.markerRotX;
+    this.focusRing.scale.set(d, d, 1);
+    this.focusRing.visible = true;
+  }
+
+  /** Half the neck length (mm) visible around the camera target */
+  private visibleHalfSpan(zoom: number): number {
+    const aspect = this.width / Math.max(1, this.height);
+    const vfov = THREE.MathUtils.degToRad(FOV_DEG);
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
+    // 0.8: margin for perspective and the overlay buttons
+    return (this.baseDistance() * Math.tan(hfov / 2) * 0.8) / zoom;
+  }
+
   zoomBy(factor: number): void {
     this.desiredZoom = THREE.MathUtils.clamp(this.desiredZoom * factor, 0.45, 2.6);
     this.setManual(true);
@@ -433,6 +499,8 @@ export class FretboardScene {
     canvas.removeEventListener("wheel", this.onWheel);
     document.removeEventListener("visibilitychange", this.onVisibility);
     this.ball.dispose();
+    this.focusRing.geometry.dispose();
+    this.focusRing.material.dispose();
     disposeObject(this.neckGroup);
     disposeObject(this.markerGroup);
     disposeObject(this.fxGroup);
@@ -757,9 +825,15 @@ export class FretboardScene {
       return { xm, zHigh };
     };
 
-    const badge = (text: string, color: string, border: string, x: number, z: number) => {
+    const badge = (
+      text: string,
+      color: string,
+      border: string,
+      x: number,
+      z: number,
+      h = 5.2,
+    ) => {
       const { texture, aspect } = getBadgeTexture(text, color, border);
-      const h = 5.2;
       const mesh = new THREE.Mesh(
         new THREE.PlaneGeometry(h * aspect, h),
         new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }),
@@ -774,7 +848,13 @@ export class FretboardScene {
     if (model.dropBarreFret !== null && model.dropBarreFret >= 1) {
       const f = model.dropBarreFret;
       const { xm, zHigh } = frame(f, f, 0, 2, "#f59e0b", 0.16);
-      badge(`1-Finger Barre · Fr ${f}`, "#fde68a", "rgba(251,191,36,0.7)", xm, zHigh - 4);
+      badge(
+        `1-Finger Barre · ${model.chordSymbol} (Fr ${f})`,
+        "#fde68a",
+        "rgba(251,191,36,0.7)",
+        xm,
+        zHigh - 4,
+      );
     }
 
     // 2-String Island frame
@@ -829,6 +909,11 @@ export class FretboardScene {
         );
         line.computeLineDistances();
         this.fxGroup.add(line);
+        // Interval label at the middle of the connector (as on the 2D board)
+        if (seg.shortLabel) {
+          const css = `#${color.toString(16).padStart(6, "0")}`;
+          badge(seg.shortLabel, css, `${css}99`, (xa + xb) / 2, (a.z + b.z) / 2, 3.4);
+        }
       }
     }
 
@@ -1091,12 +1176,8 @@ export class FretboardScene {
       hi = Math.max(hi, x + r);
     }
 
-    // Half the neck length visible around the target at zoom 1 (with a margin
-    // for perspective and the overlay buttons)
     const aspect = this.width / Math.max(1, this.height);
-    const vfov = THREE.MathUtils.degToRad(FOV_DEG);
-    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * aspect);
-    const halfView1 = this.baseDistance() * Math.tan(hfov / 2) * 0.8;
+    const halfView1 = this.visibleHalfSpan(1);
 
     const zoom = THREE.MathUtils.clamp(
       (2 * halfView1) / Math.max(1, hi - lo),
@@ -1172,6 +1253,7 @@ export class FretboardScene {
     if (Math.abs(rx - this.markerRotX) < 1e-4) return;
     this.markerRotX = rx;
     for (const rec of this.markers) rec.mesh.rotation.x = rx;
+    this.focusRing.rotation.x = rx;
   }
 
   private resize(): void {
