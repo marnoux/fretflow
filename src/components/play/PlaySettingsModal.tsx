@@ -586,7 +586,7 @@ export function PlaySettingsModal({
 
             <ToggleRow
               label="Colour by degree"
-              description="Give 1st, 3rd, 5th, and 7th their own distinct colour on chord squares."
+              description="Give every scale degree (1–7) its own colour in All view, and colour chord squares in Safe view."
               checked={display.colourByDegree}
               onChange={(colourByDegree) => onUpdateDisplay({ colourByDegree })}
             />

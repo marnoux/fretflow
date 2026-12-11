@@ -15,7 +15,7 @@ const PLAY_SHORTCUTS: readonly { label: string; keys: string }[] = [
   { label: "Key down / up", keys: "← →" },
   { label: "Key and scale selector", keys: "R" },
   { label: "Next / previous jam scale", keys: "C / X" },
-  { label: "Safe / All view", keys: "S" },
+  { label: "All / Safe view", keys: "S" },
   { label: "Drone / power / triad / 7th", keys: "T" },
   { label: "Metronome / beat", keys: "M" },
   { label: "Lock the neck", keys: "L" },

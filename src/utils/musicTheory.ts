@@ -11,6 +11,7 @@ import type {
   ProgressionPreset,
   ScaleCategoryId,
   ScaleDefinition,
+  ScaleDegree,
   TargetDegree,
 } from "../types/scalePlayer";
 import { FLAT_NAMES, SHARP_NAMES } from "./tunings";
@@ -1733,13 +1734,15 @@ export type NoteRole =
 export interface FretNoteClassification {
   inScale: boolean;
   role: NoteRole;
-  /** Which chord degree this pitch class matches, if any (for Colour by degree) */
+  /** Which chord degree this pitch class matches, if any (1, 3, 5, 7) */
   chordDegree: TargetDegree | null;
-  /** True if rendered as a rounded square (chord/arpeggio tone), false for circle */
+  /** Chord-relative scale degree (1–7) for full-scale degree colouring */
+  scaleDegree: ScaleDegree | null;
+  /** True if rendered as a rounded square (active voicing chord tone), false for circle */
   isSquare: boolean;
   /** True if this is a "money note" (strong chord/guide tone) */
   isMoneyNote: boolean;
-  /** True if inside the active ~5-fret position box (used in "All" mode) */
+  /** True if inside the active ~5-fret position box */
   inPositionBox: boolean;
   noteName: string;
   degreeLabel: string;
@@ -1772,8 +1775,67 @@ export function computePositionBoxStart(
 }
 
 /**
+ * Maps a pitch class in the active scale to its chord-relative scale degree (1–7),
+ * respecting altered chord tones (dim 5th, aug 5th, dim 7th, sus2/sus4) and Lydian #4 / #2.
+ */
+function resolveChordRelativeScaleDegree(params: {
+  notePc: PitchClass;
+  root: PitchClass;
+  third: PitchClass | null;
+  fifth: PitchClass | null;
+  chordDegree: TargetDegree | null;
+  scalePitchClasses: ReadonlySet<PitchClass>;
+}): ScaleDegree {
+  const { notePc, root, third, fifth, chordDegree, scalePitchClasses } = params;
+  const diff = (notePc - root + 12) % 12;
+  const thirdDiff = third !== null ? (third - root + 12) % 12 : null;
+  const fifthDiff = fifth !== null ? (fifth - root + 12) % 12 : null;
+
+  if (chordDegree !== null) {
+    // Keep sus2 (diff 2) and sus4 (diff 5) mapped to degrees "2" and "4" instead of "3"
+    if (chordDegree !== "3" || thirdDiff === 3 || thirdDiff === 4) {
+      return chordDegree;
+    }
+  }
+
+  switch (diff) {
+    case 0:
+      return "1";
+    case 1:
+    case 2:
+      return "2";
+    case 3:
+      return thirdDiff === 4 ? "2" : "3";
+    case 4:
+      return thirdDiff === 3 ? "4" : "3";
+    case 5:
+      return "4";
+    case 6:
+      return fifthDiff === 7 ||
+        fifthDiff === 8 ||
+        scalePitchClasses.has(((root + 7) % 12) as PitchClass)
+        ? "4"
+        : "5";
+    case 7:
+      return "5";
+    case 8:
+      return fifthDiff === null &&
+        !scalePitchClasses.has(((root + 7) % 12) as PitchClass)
+        ? "5"
+        : "6";
+    case 9:
+      return "6";
+    case 10:
+    case 11:
+      return "7";
+    default:
+      return "1";
+  }
+}
+
+/**
  * Classifies a pitch class on a given fret against the active scale, active chord,
- * voicing, target degree, and Safe vs All view mode.
+ * voicing, and target degree.
  */
 export function classifyFretNote(params: {
   notePc: PitchClass;
@@ -1783,7 +1845,6 @@ export function classifyFretNote(params: {
   activeChord: DiatonicChord;
   voicing: ChordVoicing;
   targetDegree: TargetDegree;
-  fretboardView: "safe" | "all";
   positionBoxStart: number;
   preferFlats: boolean;
 }): FretNoteClassification {
@@ -1795,7 +1856,6 @@ export function classifyFretNote(params: {
     activeChord,
     voicing,
     targetDegree,
-    fretboardView,
     positionBoxStart,
     preferFlats,
   } = params;
@@ -1815,6 +1875,7 @@ export function classifyFretNote(params: {
       inScale: false,
       role: "outside",
       chordDegree: null,
+      scaleDegree: null,
       isSquare: false,
       isMoneyNote: false,
       inPositionBox: false,
@@ -1829,6 +1890,15 @@ export function classifyFretNote(params: {
   else if (third !== null && notePc === third) chordDegree = "3";
   else if (fifth !== null && notePc === fifth) chordDegree = "5";
   else if (seventh !== null && notePc === seventh) chordDegree = "7";
+
+  const scaleDegree = resolveChordRelativeScaleDegree({
+    notePc,
+    root,
+    third,
+    fifth,
+    chordDegree,
+    scalePitchClasses,
+  });
 
   // Effective target degree (7th only selectable when 7th voicing active)
   const effectiveTarget: TargetDegree =
@@ -1864,13 +1934,8 @@ export function classifyFretNote(params: {
     role = "safe";
   }
 
-  // Shape rule:
-  // - Safe mode: squares for active voicing chord tones (Target + 3/5[/7]), circles for passing/avoid
-  // - All mode: squares for 1, 3, 5, 7 arpeggio degrees; circles for 2, 4, 6
-  const isSquare =
-    fretboardView === "all"
-      ? chordDegree !== null
-      : isTarget || isChordToneInActiveVoicing;
+  // Shape rule: squares for active voicing chord tones (Target + 3/5[/7]), circles for all other scale tones
+  const isSquare = isTarget || isChordToneInActiveVoicing;
 
   const isMoneyNote = isTarget || isChordToneInActiveVoicing;
 
@@ -1889,6 +1954,7 @@ export function classifyFretNote(params: {
     inScale: true,
     role,
     chordDegree,
+    scaleDegree,
     isSquare,
     isMoneyNote,
     inPositionBox,

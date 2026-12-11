@@ -28,7 +28,7 @@ import {
 } from "./riffSequencerEngine";
 
 export const SCALE_PLAYER_STORAGE_KEY = "fretflow_scale_player_v1" as const;
-export const SCALE_PLAYER_SCHEMA_VERSION = 2 as const;
+export const SCALE_PLAYER_SCHEMA_VERSION = 3 as const;
 
 export const DEFAULT_MIXER_STATE: MixerState = {
   chordsDb: 0,
@@ -58,7 +58,7 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
     rootPc: 9, // A (pairs directly with 7-string Drop A!)
     scaleId: "aeolian", // A Natural Minor default for Drop A Metal
     jamScaleId: null,
-    fretboardView: "safe",
+    fretboardView: "all",
     labelMode: "off",
     targetDegree: "1",
     neckLocked: false,
@@ -81,8 +81,8 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
       showNeckInlays: true,
       fretCount: 24,
       palette: "original",
-      colourByDegree: false,
-      moneyNotes: false,
+      colourByDegree: true,
+      moneyNotes: true,
       showTips: true,
       mirrorFifthString: false,
       focusOverlay: "none",
@@ -285,6 +285,29 @@ export function sanitizeScalePlayerState(
   const barsPerChord =
     rawSchemaVersion < 2 && rawBarsPerChord === 2 ? 1 : rawBarsPerChord;
 
+  // v1–v2 defaulted to Safe mode with colourByDegree & moneyNotes off; migrate
+  // pre-v3 saves to full-neck All mode with 7-degree colouring & filled chord squares
+  // while respecting any choices saved under v3+.
+  const rawFretboardView = VALID_VIEWS.has(obj.fretboardView as FretboardViewMode)
+    ? (obj.fretboardView as FretboardViewMode)
+    : defaults.fretboardView;
+  const fretboardView: FretboardViewMode =
+    rawSchemaVersion < 3 && rawFretboardView === "safe"
+      ? "all"
+      : rawFretboardView;
+  const colourByDegree =
+    rawSchemaVersion < 3
+      ? true
+      : rawDisplay.colourByDegree !== undefined
+        ? Boolean(rawDisplay.colourByDegree)
+        : defaults.display.colourByDegree;
+  const moneyNotes =
+    rawSchemaVersion < 3
+      ? true
+      : rawDisplay.moneyNotes !== undefined
+        ? Boolean(rawDisplay.moneyNotes)
+        : defaults.display.moneyNotes;
+
   return {
     schemaVersion: Math.max(SCALE_PLAYER_SCHEMA_VERSION, rawSchemaVersion),
     rootPc: Math.round(clamp(obj.rootPc, 0, 11, defaults.rootPc)) as PitchClass,
@@ -296,9 +319,7 @@ export function sanitizeScalePlayerState(
       typeof obj.jamScaleId === "string" && SCALE_BY_ID.has(obj.jamScaleId)
         ? obj.jamScaleId
         : null,
-    fretboardView: VALID_VIEWS.has(obj.fretboardView as FretboardViewMode)
-      ? (obj.fretboardView as FretboardViewMode)
-      : defaults.fretboardView,
+    fretboardView,
     labelMode: VALID_LABELS.has(obj.labelMode as FretboardLabelMode)
       ? (obj.labelMode as FretboardLabelMode)
       : defaults.labelMode,
@@ -345,8 +366,8 @@ export function sanitizeScalePlayerState(
       palette: VALID_PALETTES.has(rawDisplay.palette as FretboardPalette)
         ? (rawDisplay.palette as FretboardPalette)
         : defaults.display.palette,
-      colourByDegree: Boolean(rawDisplay.colourByDegree),
-      moneyNotes: Boolean(rawDisplay.moneyNotes),
+      colourByDegree,
+      moneyNotes,
       showTips:
         rawDisplay.showTips !== undefined
           ? Boolean(rawDisplay.showTips)

@@ -1141,7 +1141,7 @@ export function ScalePlayerView({
             </button>
           </div>
 
-          {/* Right group: 2D / 3D + Safe / All toggles + View popover button */}
+          {/* Right group: 2D / 3D + All / Safe toggles + View popover button */}
           <div className="flex items-center gap-2">
             {/* Flat 2D diagram / 3D player's view */}
             <div
@@ -1179,31 +1179,17 @@ export function ScalePlayerView({
               </button>
             </div>
 
-            {/* Safe / All segmented control */}
+            {/* All / Safe segmented control */}
             <div
               role="group"
               aria-label="Fretboard view"
               className="inline-flex h-10 items-center rounded-full border border-zinc-800 bg-zinc-900 p-1"
             >
               <button
-                id="btn-view-safe"
-                type="button"
-                aria-pressed={state.fretboardView === "safe"}
-                onClick={() =>
-                  setState((prev) => ({ ...prev, fretboardView: "safe" }))
-                }
-                className={`h-8 rounded-full px-3.5 text-xs font-semibold transition-colors touch-manipulation ${
-                  state.fretboardView === "safe"
-                    ? "bg-zinc-700/90 text-zinc-100 shadow-sm"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                Safe
-              </button>
-              <button
                 id="btn-view-all"
                 type="button"
                 aria-pressed={state.fretboardView === "all"}
+                title="Show every scale note across the whole neck, colour-coded by degree (S)"
                 onClick={() =>
                   setState((prev) => ({ ...prev, fretboardView: "all" }))
                 }
@@ -1214,6 +1200,22 @@ export function ScalePlayerView({
                 }`}
               >
                 All
+              </button>
+              <button
+                id="btn-view-safe"
+                type="button"
+                aria-pressed={state.fretboardView === "safe"}
+                title="Highlight chord tones and safe passing tones while dimming avoid notes (S)"
+                onClick={() =>
+                  setState((prev) => ({ ...prev, fretboardView: "safe" }))
+                }
+                className={`h-8 rounded-full px-3.5 text-xs font-semibold transition-colors touch-manipulation ${
+                  state.fretboardView === "safe"
+                    ? "bg-zinc-700/90 text-zinc-100 shadow-sm"
+                    : "text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                Safe
               </button>
             </div>
 

@@ -42,6 +42,7 @@ export type BassMode = "none" | "static" | "follow";
 export type FretboardViewMode = "safe" | "all";
 export type FretboardLabelMode = "off" | "degrees" | "names" | "frets";
 export type TargetDegree = "1" | "3" | "5" | "7";
+export type ScaleDegree = "1" | "2" | "3" | "4" | "5" | "6" | "7";
 
 export type PlayTimeSignature =
   | "4/4"

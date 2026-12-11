@@ -18,6 +18,7 @@ import type {
   FretboardViewMode,
   PitchClass,
   ScaleDefinition,
+  ScaleDegree,
   TargetDegree,
   TuningConfig,
 } from "../types/scalePlayer";
@@ -126,8 +127,8 @@ export const FRETBOARD_PALETTES: Record<FretboardPalette, PaletteColors> = {
   },
 };
 
-const DEGREE_COLORS: Record<
-  TargetDegree,
+export const DEGREE_COLORS: Record<
+  ScaleDegree,
   { border: string; fill: string; text: string }
 > = {
   "1": {
@@ -135,15 +136,30 @@ const DEGREE_COLORS: Record<
     fill: "rgba(74, 222, 128, 0.24)",
     text: "#86efac",
   },
+  "2": {
+    border: "#2dd4bf",
+    fill: "rgba(45, 212, 191, 0.22)",
+    text: "#99f6e4",
+  },
   "3": {
-    border: "#fbbf24",
-    fill: "rgba(251, 191, 36, 0.22)",
-    text: "#fde68a",
+    border: "#facc15",
+    fill: "rgba(250, 204, 21, 0.22)",
+    text: "#fef08a",
+  },
+  "4": {
+    border: "#fb923c",
+    fill: "rgba(251, 146, 60, 0.22)",
+    text: "#fdba74",
   },
   "5": {
     border: "#38bdf8",
     fill: "rgba(56, 189, 248, 0.22)",
     text: "#7dd3fc",
+  },
+  "6": {
+    border: "#818cf8",
+    fill: "rgba(129, 140, 248, 0.22)",
+    text: "#c7d2fe",
   },
   "7": {
     border: "#c084fc",
@@ -184,27 +200,27 @@ function getMarkerStyle(
   colourByDegree: boolean,
   moneyNotes: boolean,
 ): MarkerStyle {
-  // "All" mode: highlight active 5-fret position box in target/chord colors; dim outside
+  // "All" mode: full neck at full visibility (no avoid-note or position-box dimming).
+  // With colourByDegree on, every chord-relative degree (1–7) gets its own colour:
+  // active chord tones render as bold squares, other scale degrees as coloured circles.
   if (fretboardView === "all") {
-    if (!info.inPositionBox) {
-      return {
-        borderColor: palette.dimBorder,
-        backgroundColor: "#09090b",
-        textColor: palette.dimText,
-        borderWidth: 1.5,
-        opacity: 0.6,
-      };
-    }
-
-    if (colourByDegree && info.chordDegree) {
-      const deg = DEGREE_COLORS[info.chordDegree];
+    if (colourByDegree && info.scaleDegree) {
+      const deg = DEGREE_COLORS[info.scaleDegree];
+      if (info.isMoneyNote) {
+        return {
+          borderColor: deg.border,
+          backgroundColor: moneyNotes ? deg.fill : "#09090b",
+          textColor: deg.text,
+          borderWidth: info.role === "target" ? 2.5 : 2.2,
+          opacity: 1,
+        };
+      }
       return {
         borderColor: deg.border,
-        backgroundColor:
-          moneyNotes && info.isMoneyNote ? deg.fill : "#09090b",
+        backgroundColor: "#09090b",
         textColor: deg.text,
-        borderWidth: info.role === "target" ? 2.5 : 2,
-        opacity: 1,
+        borderWidth: 1.75,
+        opacity: 0.95,
       };
     }
 
@@ -218,23 +234,32 @@ function getMarkerStyle(
       };
     }
 
+    if (info.role === "chord-tone") {
+      return {
+        borderColor: palette.chordBorder,
+        backgroundColor: moneyNotes ? palette.chordFill : "#09090b",
+        textColor: palette.chordText,
+        borderWidth: 2.2,
+        opacity: 1,
+      };
+    }
+
     return {
-      borderColor: palette.boxBorder,
-      backgroundColor:
-        moneyNotes && info.isMoneyNote ? palette.boxFill : "#09090b",
-      textColor: palette.chordText,
-      borderWidth: info.isSquare ? 2.2 : 1.8,
-      opacity: 1,
+      borderColor: palette.safeBorder,
+      backgroundColor: "#09090b",
+      textColor: palette.safeText,
+      borderWidth: 1.6,
+      opacity: 0.95,
     };
   }
 
   // "Safe" mode: show chord tones & target across the full neck, safe passing bright grey, avoid dim
   if (
     colourByDegree &&
-    info.chordDegree &&
+    info.scaleDegree &&
     (info.role === "target" || info.role === "chord-tone")
   ) {
-    const deg = DEGREE_COLORS[info.chordDegree];
+    const deg = DEGREE_COLORS[info.scaleDegree];
     return {
       borderColor: deg.border,
       backgroundColor: moneyNotes ? deg.fill : "#09090b",
@@ -495,7 +520,6 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
       activeChord,
       voicing,
       targetDegree,
-      fretboardView,
       positionBoxStart,
       preferFlats,
     });
@@ -598,9 +622,11 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
         ? `Open string ${str.fullLabel} (1-Finger Drop Barre ${activeChord.symbol}) — click to hear`
         : colorTarget
           ? `Open string ${str.fullLabel} · Color Target: ${colorTarget.cue}`
-          : str.isLinkedString
-            ? `Open string ${str.fullLabel} (Linked Mirror String) — click to hear`
-            : `Open string ${str.fullLabel} — click to hear`,
+          : fretboardView === "safe" && info.role === "avoid"
+            ? `Open string ${str.fullLabel} · ${info.degreeLabel} (avoid over ${activeChord.symbol}) — click to hear`
+            : str.isLinkedString
+              ? `Open string ${str.fullLabel} (Linked Mirror String) — click to hear`
+              : `Open string ${str.fullLabel} — click to hear`,
       ariaLabel: `Open string ${str.fullLabel}`,
     };
   };
@@ -778,7 +804,9 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
       showInlaySkip: false,
       title: colorTarget
         ? `${noteWithOctave} · ${info.degreeLabel} · fret ${fret} · Color Target: ${colorTarget.cue}`
-        : `${noteWithOctave} · ${info.degreeLabel} · fret ${fret}`,
+        : fretboardView === "safe" && info.role === "avoid"
+          ? `${noteWithOctave} · ${info.degreeLabel} (avoid over ${activeChord.symbol}) · fret ${fret}`
+          : `${noteWithOctave} · ${info.degreeLabel} · fret ${fret}`,
       ariaLabel: `${noteWithOctave}, degree ${info.degreeLabel}, fret ${fret}`,
     };
   };
