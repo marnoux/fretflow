@@ -11,6 +11,7 @@ import type {
   MixerState,
   PitchClass,
   PlayTimeSignature,
+  ScaleDegree,
   ScalePlayerPersistedState,
   StringCount,
   TargetDegree,
@@ -93,6 +94,7 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
       boardView: "flat",
       perspectiveTilt: PERSPECTIVE_TILT_DEFAULT,
       showBallIn2D: false,
+      visibleDegrees: null,
     },
     riffLab: createDefaultRiffLabState(),
     hasDismissedStartTip: false,
@@ -106,7 +108,21 @@ function clamp(v: unknown, min: number, max: number, fallback: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-const VALID_VIEWS = new Set<FretboardViewMode>(["safe", "all"]);
+const VALID_VIEWS = new Set<FretboardViewMode>([
+  "chord",
+  "pentatonic",
+  "safe",
+  "all",
+]);
+const VALID_SCALE_DEGREES = new Set<ScaleDegree>([
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+]);
 const VALID_LABELS = new Set<FretboardLabelMode>([
   "off",
   "degrees",
@@ -307,6 +323,19 @@ export function sanitizeScalePlayerState(
       : rawDisplay.moneyNotes !== undefined
         ? Boolean(rawDisplay.moneyNotes)
         : defaults.display.moneyNotes;
+  const rawVisibleDegrees = Array.isArray(rawDisplay.visibleDegrees)
+    ? Array.from(
+        new Set(
+          rawDisplay.visibleDegrees.filter((d): d is ScaleDegree =>
+            VALID_SCALE_DEGREES.has(d as ScaleDegree),
+          ),
+        ),
+      )
+    : null;
+  const visibleDegrees =
+    rawVisibleDegrees && rawVisibleDegrees.length > 0
+      ? rawVisibleDegrees
+      : null;
 
   return {
     schemaVersion: Math.max(SCALE_PLAYER_SCHEMA_VERSION, rawSchemaVersion),
@@ -414,6 +443,7 @@ export function sanitizeScalePlayerState(
         ),
       ),
       showBallIn2D: rawDisplay.showBallIn2D === true,
+      visibleDegrees,
     },
     riffLab: sanitizeRiffLabState(obj.riffLab),
     hasDismissedStartTip: Boolean(obj.hasDismissedStartTip),

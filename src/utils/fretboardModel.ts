@@ -193,17 +193,254 @@ export const HIGHLIGHT_COLORS = {
   },
 } as const;
 
+export const ALL_SCALE_DEGREES: readonly ScaleDegree[] = [
+  "1",
+  "2",
+  "3",
+  "4",
+  "5",
+  "6",
+  "7",
+];
+
+/**
+ * Returns the chord-relative pentatonic scale degrees for the active chord:
+ * - Minor / diminished chords (♭3): 1, 3 (♭3), 4, 5, 7 (♭7)
+ * - Major / dominant / sus chords:  1, 2, 3, 5, 6
+ */
+export function getPentatonicDegreesForChord(
+  activeChord: DiatonicChord,
+  scalePitchClasses: ReadonlySet<PitchClass>,
+): readonly ScaleDegree[] {
+  const { root, third } = activeChord.fullArpeggioPcs;
+  if (third !== null) {
+    const thirdDiff = (third - root + 12) % 12;
+    return thirdDiff === 3
+      ? ["1", "3", "4", "5", "7"]
+      : ["1", "2", "3", "5", "6"];
+  }
+  const hasMinorThird = scalePitchClasses.has(((root + 3) % 12) as PitchClass);
+  const hasMajorThird = scalePitchClasses.has(((root + 4) % 12) as PitchClass);
+  return hasMinorThird && !hasMajorThird
+    ? ["1", "3", "4", "5", "7"]
+    : ["1", "2", "3", "5", "6"];
+}
+
+export interface ScaleDegreeLegendItem {
+  degree: ScaleDegree;
+  degreeLabel: string;
+  noteName: string;
+  isChordTone: boolean;
+  isTarget: boolean;
+  isAvoid: boolean;
+  isVisible: boolean;
+  /** Visual colours for the chip when visible (and dot colour when hidden) */
+  borderColor: string;
+  fillColor: string;
+  textColor: string;
+  accentColor: string;
+}
+
+export interface ScaleDegreeLegendResult {
+  items: ScaleDegreeLegendItem[];
+  presentDegrees: readonly ScaleDegree[];
+  /** Effective custom degree filter if active and overlapping the scale, else null */
+  activeCustomDegrees: readonly ScaleDegree[] | null;
+  /** True when the current filter matches pure 1-3-5 triads (for highlighting the Triad preset) */
+  isTriadPresetActive: boolean;
+  /** True when the current filter matches the chord-relative pentatonic preset */
+  isPentatonicPresetActive: boolean;
+  /** True when Safe preset is active without custom degree overrides */
+  isSafePresetActive: boolean;
+  /** True when All preset is active without custom degree overrides */
+  isAllPresetActive: boolean;
+}
+
+/**
+ * Computes the ordered 7-degree legend and active filter state for the current
+ * scale, chord, voicing, view mode, and custom degree filter.
+ * Shared by DegreeFilterBar and buildFretboardModel so UI and board never drift.
+ */
+export function buildScaleDegreeLegend(params: {
+  rootPc: PitchClass;
+  activeScale: ScaleDefinition;
+  activeChord: DiatonicChord;
+  voicing: ChordVoicing;
+  targetDegree: TargetDegree;
+  fretboardView: FretboardViewMode;
+  display: Pick<
+    FretboardDisplaySettings,
+    "palette" | "colourByDegree" | "moneyNotes" | "visibleDegrees"
+  >;
+}): ScaleDegreeLegendResult {
+  const {
+    rootPc,
+    activeScale,
+    activeChord,
+    voicing,
+    targetDegree,
+    fretboardView,
+    display,
+  } = params;
+
+  const preferFlats = shouldUseFlats(rootPc, activeScale);
+  const scalePitchSet = new Set<PitchClass>(
+    getScalePitchClasses(rootPc, activeScale),
+  );
+  const palette = FRETBOARD_PALETTES[display.palette];
+
+  // Include scale pitch classes plus any chord tones in activeChord.pitchClasses
+  const candidatePcs = new Set<PitchClass>(scalePitchSet);
+  for (const pc of activeChord.pitchClasses) {
+    candidatePcs.add(pc);
+  }
+
+  // Group classifications by chord-relative scale degree (1..7)
+  const byDegree = new Map<ScaleDegree, FretNoteClassification[]>();
+  const sortedPcs = [...candidatePcs].sort(
+    (a, b) =>
+      ((a - activeChord.rootPc + 12) % 12) -
+      ((b - activeChord.rootPc + 12) % 12),
+  );
+
+  for (const pc of sortedPcs) {
+    const info = classifyFretNote({
+      notePc: pc,
+      fret: 0,
+      scalePitchClasses: scalePitchSet,
+      scaleIntervals: activeScale.intervals,
+      activeChord,
+      voicing,
+      targetDegree,
+      positionBoxStart: 0,
+      preferFlats,
+    });
+    if (!info.inScale || !info.scaleDegree) continue;
+    const list = byDegree.get(info.scaleDegree);
+    if (list) list.push(info);
+    else byDegree.set(info.scaleDegree, [info]);
+  }
+
+  const presentDegrees = ALL_SCALE_DEGREES.filter((d) => byDegree.has(d));
+  const presentSet = new Set<ScaleDegree>(presentDegrees);
+
+  const customFiltered = display.visibleDegrees
+    ? display.visibleDegrees.filter((d) => presentSet.has(d))
+    : null;
+  const activeCustomDegrees =
+    customFiltered && customFiltered.length > 0 ? customFiltered : null;
+  const customSet = activeCustomDegrees ? new Set(activeCustomDegrees) : null;
+
+  const pentatonicList = getPentatonicDegreesForChord(
+    activeChord,
+    scalePitchSet,
+  );
+  const pentatonicSet = new Set<ScaleDegree>(pentatonicList);
+
+  const effectiveStyleMode: "all" | "safe" =
+    customSet === null && fretboardView === "safe" ? "safe" : "all";
+
+  const items: ScaleDegreeLegendItem[] = presentDegrees.map((degree) => {
+    const group = byDegree.get(degree)!;
+    // Prefer chord tone entry when a rare 8-note scale maps two pcs to one degree
+    const primary = group.find((g) => g.isMoneyNote) ?? group[0]!;
+    const isChordTone = group.some((g) => g.isMoneyNote);
+    const isTarget = group.some((g) => g.role === "target");
+    const isAvoid =
+      effectiveStyleMode === "safe" &&
+      !isChordTone &&
+      group.every((g) => g.role === "avoid");
+
+    let isVisible: boolean;
+    if (customSet !== null) {
+      isVisible = customSet.has(degree);
+    } else if (fretboardView === "chord") {
+      isVisible = isChordTone;
+    } else if (fretboardView === "pentatonic") {
+      isVisible = pentatonicSet.has(degree);
+    } else {
+      isVisible = true;
+    }
+
+    const activeStyle = getMarkerStyle(
+      primary,
+      effectiveStyleMode,
+      palette,
+      display.colourByDegree,
+      display.moneyNotes,
+    );
+    const accentStyle = getMarkerStyle(
+      primary,
+      "all",
+      palette,
+      display.colourByDegree,
+      display.moneyNotes,
+    );
+
+    const degreeLabel = group.map((g) => g.degreeLabel).join("/");
+    const noteName = group.map((g) => g.noteName).join("/");
+
+    return {
+      degree,
+      degreeLabel,
+      noteName,
+      isChordTone,
+      isTarget,
+      isAvoid,
+      isVisible,
+      borderColor: activeStyle.borderColor,
+      fillColor:
+        isChordTone && display.moneyNotes
+          ? activeStyle.backgroundColor
+          : "rgba(24, 24, 27, 0.8)",
+      textColor: activeStyle.textColor,
+      accentColor: accentStyle.borderColor,
+    };
+  });
+
+  const visibleDegreesList = items
+    .filter((i) => i.isVisible)
+    .map((i) => i.degree);
+  const triadTarget = (["1", "3", "5"] as const).filter((d) =>
+    presentSet.has(d),
+  );
+  const sameAs = (target: readonly ScaleDegree[]) =>
+    visibleDegreesList.length === target.length &&
+    target.every((d) => visibleDegreesList.includes(d));
+
+  const isTriadPresetActive =
+    (customSet === null &&
+      fretboardView === "chord" &&
+      voicing === "triad") ||
+    (customSet !== null && sameAs(triadTarget));
+  const isPentatonicPresetActive =
+    customSet === null && fretboardView === "pentatonic";
+  const isSafePresetActive = customSet === null && fretboardView === "safe";
+  const isAllPresetActive = customSet === null && fretboardView === "all";
+
+  return {
+    items,
+    presentDegrees,
+    activeCustomDegrees,
+    isTriadPresetActive,
+    isPentatonicPresetActive,
+    isSafePresetActive,
+    isAllPresetActive,
+  };
+}
+
 function getMarkerStyle(
   info: FretNoteClassification,
-  fretboardView: FretboardViewMode,
+  styleMode: "all" | "safe",
   palette: PaletteColors,
   colourByDegree: boolean,
   moneyNotes: boolean,
 ): MarkerStyle {
-  // "All" mode: full neck at full visibility (no avoid-note or position-box dimming).
+  // "All" styling (also used by Chord, Pentatonic, and custom degree filters):
+  // full neck at full visibility (no avoid-note or position-box dimming).
   // With colourByDegree on, every chord-relative degree (1–7) gets its own colour:
   // active chord tones render as bold squares, other scale degrees as coloured circles.
-  if (fretboardView === "all") {
+  if (styleMode === "all") {
     if (colourByDegree && info.scaleDegree) {
       const deg = DEGREE_COLORS[info.scaleDegree];
       if (info.isMoneyNote) {
@@ -524,27 +761,70 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
       preferFlats,
     });
 
+  // Resolve degree visibility filter (custom visibleDegrees overrides preset)
+  const presentScaleDegrees = new Set<ScaleDegree>();
+  for (const pc of scalePitchSet) {
+    const info = classify(pc, 0);
+    if (info.scaleDegree) presentScaleDegrees.add(info.scaleDegree);
+  }
+  for (const pc of activeChord.pitchClasses) {
+    const info = classify(pc, 0);
+    if (info.scaleDegree) presentScaleDegrees.add(info.scaleDegree);
+  }
+  const filteredCustom = display.visibleDegrees
+    ? display.visibleDegrees.filter((d) => presentScaleDegrees.has(d))
+    : null;
+  const customVisibleSet =
+    filteredCustom && filteredCustom.length > 0
+      ? new Set<ScaleDegree>(filteredCustom)
+      : null;
+  const pentatonicVisibleSet =
+    customVisibleSet === null && fretboardView === "pentatonic"
+      ? new Set<ScaleDegree>(
+          getPentatonicDegreesForChord(activeChord, scalePitchSet),
+        )
+      : null;
+  const effectiveStyleMode: "all" | "safe" =
+    customVisibleSet === null && fretboardView === "safe" ? "safe" : "all";
+
+  const isNoteVisible = (info: FretNoteClassification): boolean => {
+    if (!info.inScale) return false;
+    if (customVisibleSet !== null) {
+      return info.scaleDegree !== null && customVisibleSet.has(info.scaleDegree);
+    }
+    if (fretboardView === "chord") {
+      return info.isMoneyNote;
+    }
+    if (pentatonicVisibleSet !== null) {
+      return (
+        info.scaleDegree !== null && pentatonicVisibleSet.has(info.scaleDegree)
+      );
+    }
+    return true;
+  };
+
   const buildOpenCell = (str: FretboardStringModel): FretCellModel => {
     const info = classify(str.openPc, 0);
-    let style: MarkerStyle | null = info.inScale
+    const visible = isNoteVisible(info);
+    let style: MarkerStyle | null = visible
       ? getMarkerStyle(
           info,
-          fretboardView,
+          effectiveStyleMode,
           palette,
           display.colourByDegree,
           display.moneyNotes,
         )
       : null;
 
-    if (focusOverlay === "island") {
+    if (style && focusOverlay === "island") {
       const inIslandString =
         str.stringIndex === safeIslandLower ||
         str.stringIndex === safeIslandLower + 1;
       const inIslandFret = safeIslandStart === 0;
-      if (style && (!inIslandString || !inIslandFret)) {
+      if (!inIslandString || !inIslandFret) {
         style = { ...style, opacity: DIM_OPEN_ISLAND };
       }
-    } else if (focusOverlay === "chunks" && chunkedPosition) {
+    } else if (style && focusOverlay === "chunks" && chunkedPosition) {
       const row = chunkedPosition.byString.get(str.stringIndex);
       const inChunk = Boolean(row && row.frets.includes(0));
       if (row && inChunk) {
@@ -555,14 +835,12 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
           borderWidth: 2.3,
           opacity: 1,
         };
-      } else if (style) {
+      } else {
         style = { ...style, opacity: 0.16 };
       }
-    } else if (focusOverlay === "inlays") {
-      if (style) {
-        style = { ...style, opacity: 0.22 };
-      }
-    } else if (focusOverlay === "octaves") {
+    } else if (style && focusOverlay === "inlays") {
+      style = { ...style, opacity: 0.22 };
+    } else if (style && focusOverlay === "octaves") {
       if (str.openPc === rootPc) {
         style = {
           borderColor: "#4ade80",
@@ -571,13 +849,13 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
           borderWidth: 2.5,
           opacity: 1,
         };
-      } else if (style) {
+      } else {
         style = { ...style, opacity: 0.18 };
       }
     }
 
     const colorTarget =
-      info.inScale && colorTargetByPc
+      style && visible && colorTargetByPc
         ? colorTargetByPc.get(str.openPc) ?? null
         : null;
     if (colorTarget && style && style.opacity > 0.35) {
@@ -622,7 +900,7 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
         ? `Open string ${str.fullLabel} (1-Finger Drop Barre ${activeChord.symbol}) — click to hear`
         : colorTarget
           ? `Open string ${str.fullLabel} · Color Target: ${colorTarget.cue}`
-          : fretboardView === "safe" && info.role === "avoid"
+          : effectiveStyleMode === "safe" && info.role === "avoid"
             ? `Open string ${str.fullLabel} · ${info.degreeLabel} (avoid over ${activeChord.symbol}) — click to hear`
             : str.isLinkedString
               ? `Open string ${str.fullLabel} (Linked Mirror String) — click to hear`
@@ -654,16 +932,18 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
       isDropBarreCell,
     };
 
-    if (!info.inScale) {
+    if (!isNoteVisible(info)) {
       return {
         ...base,
-        inScale: false,
+        inScale: info.inScale,
         style: null,
         shape: isDropBarreCell ? "square" : "round",
         label: String(fret),
         colorTarget: null,
         showInlaySkip:
-          focusOverlay === "inlays" && STANDARD_INLAY_FRETS.has(fret),
+          !info.inScale &&
+          focusOverlay === "inlays" &&
+          STANDARD_INLAY_FRETS.has(fret),
         title: undefined,
         ariaLabel: `${noteWithOctave}, fret ${fret}`,
       };
@@ -671,7 +951,7 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
 
     let style = getMarkerStyle(
       info,
-      fretboardView,
+      effectiveStyleMode,
       palette,
       display.colourByDegree,
       display.moneyNotes,
@@ -804,7 +1084,7 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
       showInlaySkip: false,
       title: colorTarget
         ? `${noteWithOctave} · ${info.degreeLabel} · fret ${fret} · Color Target: ${colorTarget.cue}`
-        : fretboardView === "safe" && info.role === "avoid"
+        : effectiveStyleMode === "safe" && info.role === "avoid"
           ? `${noteWithOctave} · ${info.degreeLabel} (avoid over ${activeChord.symbol}) · fret ${fret}`
           : `${noteWithOctave} · ${info.degreeLabel} · fret ${fret}`,
       ariaLabel: `${noteWithOctave}, degree ${info.degreeLabel}, fret ${fret}`,

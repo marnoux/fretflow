@@ -24,11 +24,13 @@ import type {
   CustomProgression,
   DiatonicChord,
   FretboardDisplaySettings,
+  FretboardViewMode,
   MixerState,
   PitchClass,
   ProgressionPreset,
   RiffLabState,
   RiffStep,
+  ScaleDegree,
 } from "../../types/scalePlayer";
 import {
   DROP_A_BARRE_PROGRESSIONS,
@@ -64,6 +66,7 @@ import {
 } from "../../hooks/useScalePlayerAudio";
 import { Fretboard } from "./Fretboard";
 import { FretboardFocusBar } from "./FretboardFocusBar";
+import { DegreeFilterBar } from "./DegreeFilterBar";
 import { RiffSandboxPanel } from "./RiffSandboxPanel";
 import { SoloCoachStrip } from "./SoloCoachStrip";
 import { ChordDeck } from "./ChordDeck";
@@ -941,10 +944,21 @@ export function ScalePlayerView({
         handleCycleJamScale(-1);
       } else if (lower === "s") {
         e.preventDefault();
-        setState((prev) => ({
-          ...prev,
-          fretboardView: prev.fretboardView === "safe" ? "all" : "safe",
-        }));
+        setState((prev) => {
+          const nextView: FretboardViewMode =
+            prev.display.visibleDegrees !== null
+              ? "all"
+              : prev.fretboardView === "all"
+                ? "safe"
+                : prev.fretboardView === "safe"
+                  ? "chord"
+                  : "all";
+          return {
+            ...prev,
+            fretboardView: nextView,
+            display: { ...prev.display, visibleDegrees: null },
+          };
+        });
       } else if (lower === "t") {
         e.preventDefault();
         handleCycleVoicing();
@@ -1141,7 +1155,7 @@ export function ScalePlayerView({
             </button>
           </div>
 
-          {/* Right group: 2D / 3D + All / Safe toggles + View popover button */}
+          {/* Right group: 2D / 3D + Chord / Safe / All toggles + View popover button */}
           <div className="flex items-center gap-2">
             {/* Flat 2D diagram / 3D player's view */}
             <div
@@ -1179,44 +1193,61 @@ export function ScalePlayerView({
               </button>
             </div>
 
-            {/* All / Safe segmented control */}
+            {/* Chord / Safe / All segmented control */}
             <div
               role="group"
               aria-label="Fretboard view"
               className="inline-flex h-10 items-center rounded-full border border-zinc-800 bg-zinc-900 p-1"
             >
-              <button
-                id="btn-view-all"
-                type="button"
-                aria-pressed={state.fretboardView === "all"}
-                title="Show every scale note across the whole neck, colour-coded by degree (S)"
-                onClick={() =>
-                  setState((prev) => ({ ...prev, fretboardView: "all" }))
-                }
-                className={`h-8 rounded-full px-3.5 text-xs font-semibold transition-colors touch-manipulation ${
-                  state.fretboardView === "all"
-                    ? "bg-zinc-700/90 text-zinc-100 shadow-sm"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                All
-              </button>
-              <button
-                id="btn-view-safe"
-                type="button"
-                aria-pressed={state.fretboardView === "safe"}
-                title="Highlight chord tones and safe passing tones while dimming avoid notes (S)"
-                onClick={() =>
-                  setState((prev) => ({ ...prev, fretboardView: "safe" }))
-                }
-                className={`h-8 rounded-full px-3.5 text-xs font-semibold transition-colors touch-manipulation ${
-                  state.fretboardView === "safe"
-                    ? "bg-zinc-700/90 text-zinc-100 shadow-sm"
-                    : "text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                Safe
-              </button>
+              {(
+                [
+                  {
+                    id: "chord",
+                    label: "Chord",
+                    title:
+                      "Show only active chord tones (1–3–5 in triad, 1–3–5–7 in 7th) (S)",
+                  },
+                  {
+                    id: "safe",
+                    label: "Safe",
+                    title:
+                      "Highlight chord tones and safe passing tones while dimming avoid notes (S)",
+                  },
+                  {
+                    id: "all",
+                    label: "All",
+                    title:
+                      "Show every scale note across the whole neck, colour-coded by degree (S)",
+                  },
+                ] as const
+              ).map((opt) => {
+                const active =
+                  state.display.visibleDegrees === null &&
+                  state.fretboardView === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    id={`btn-view-${opt.id}`}
+                    type="button"
+                    aria-pressed={active}
+                    title={opt.title}
+                    onClick={() =>
+                      setState((prev) => ({
+                        ...prev,
+                        fretboardView: opt.id,
+                        display: { ...prev.display, visibleDegrees: null },
+                      }))
+                    }
+                    className={`h-8 rounded-full px-3 text-xs font-semibold transition-colors touch-manipulation ${
+                      active
+                        ? "bg-zinc-700/90 text-zinc-100 shadow-sm"
+                        : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
 
             {/* View (Neck display settings) button + popover */}
@@ -1308,6 +1339,32 @@ export function ScalePlayerView({
             onUpdateDisplay={handleUpdateDisplay}
             onHearColorResolution={handleHearColorResolution}
             onClose={() => setIsSoloCoachOpen(false)}
+          />
+        )}
+
+        {/* Interactive 7-Degree Colour Legend & Filter Bar */}
+        {activeChord && (
+          <DegreeFilterBar
+            rootPc={state.rootPc}
+            activeScale={activeFretboardScale}
+            activeChord={activeChord}
+            voicing={state.voicing}
+            targetDegree={state.targetDegree}
+            fretboardView={state.fretboardView}
+            display={state.display}
+            onSelectFilter={(
+              nextView: FretboardViewMode,
+              nextVisibleDegrees: ScaleDegree[] | null,
+            ) =>
+              setState((prev) => ({
+                ...prev,
+                fretboardView: nextView,
+                display: {
+                  ...prev.display,
+                  visibleDegrees: nextVisibleDegrees,
+                },
+              }))
+            }
           />
         )}
 

@@ -393,7 +393,7 @@ export function Fretboard(props: FretboardProps) {
                           : undefined
                 }
                 className={`inline-flex h-7 w-7 items-center justify-center text-[11px] font-bold transition-all touch-manipulation hover:scale-110 active:scale-95 ${
-                  cell.inScale ||
+                  style ||
                   isGlowing ||
                   isOpenBarreString ||
                   isOpenRiffLead ||

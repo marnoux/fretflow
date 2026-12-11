@@ -39,7 +39,7 @@ export type ChordVoicing = "drone" | "power" | "triad" | "seventh";
 export type CustomChordType = "bass" | "power" | "triad" | "seventh";
 export type BassMode = "none" | "static" | "follow";
 
-export type FretboardViewMode = "safe" | "all";
+export type FretboardViewMode = "chord" | "pentatonic" | "safe" | "all";
 export type FretboardLabelMode = "off" | "degrees" | "names" | "frets";
 export type TargetDegree = "1" | "3" | "5" | "7";
 export type ScaleDegree = "1" | "2" | "3" | "4" | "5" | "6" | "7";
@@ -316,6 +316,8 @@ export interface FretboardDisplaySettings {
   perspectiveTilt: number;
   /** Show the bouncing note ball on the flat 2D board too */
   showBallIn2D: boolean;
+  /** Custom subset of chord-relative scale degrees to display (null = follow fretboardView preset) */
+  visibleDegrees: ScaleDegree[] | null;
 }
 
 export interface ScalePlayerPersistedState {

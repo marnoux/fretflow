@@ -62,7 +62,7 @@ const FOCUS_MODES: readonly {
     label: "Full",
     shortLabel: "Full",
     icon: Layers,
-    title: "Show full fretboard using All / Safe mode",
+    title: "Show full fretboard using Chord / Safe / All mode",
   },
   {
     id: "island",
