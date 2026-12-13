@@ -1,4 +1,4 @@
-import type { TimeSignature } from "../types/practice";
+import type { ClickMode, TimeSignature } from "../types/practice";
 import {
   ensurePlaybackAudioSession,
   registerAudioContext,
@@ -306,6 +306,7 @@ export function scheduleDrumGrooveStep(
 
 /**
  * Schedules a single step in Click mode.
+ * When `clickMode === "continuous"`, all beats use the same unaccented click tone.
  */
 export function scheduleClickStep(
   ctx: AudioContext,
@@ -313,8 +314,15 @@ export function scheduleClickStep(
   time: number,
   stepInMeasure: number,
   timeSignature: TimeSignature,
+  clickMode: ClickMode = "accented",
 ): void {
+  const isContinuous = clickMode === "continuous";
+
   if (timeSignature === "6/8") {
+    if (isContinuous) {
+      scheduleClickSound(ctx, destination, time, "beat");
+      return;
+    }
     if (stepInMeasure === 0) {
       scheduleClickSound(ctx, destination, time, "downbeat");
     } else if (stepInMeasure === 3) {
@@ -334,7 +342,7 @@ export function scheduleClickStep(
     ctx,
     destination,
     time,
-    stepInMeasure === 0 ? "downbeat" : "beat",
+    !isContinuous && stepInMeasure === 0 ? "downbeat" : "beat",
   );
 }
 

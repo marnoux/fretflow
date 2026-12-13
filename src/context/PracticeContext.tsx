@@ -16,6 +16,7 @@ import {
   MAX_PINNED_PROJECTS,
   formatLogSummary,
   type ActiveProject,
+  type ClickMode,
   type PracticeAppState,
   type PracticeBucket,
   type PracticeLogEntry,
@@ -87,6 +88,11 @@ const VALID_TEMPO_MODES: ReadonlySet<string> = new Set<TempoMode>([
   "groove",
 ]);
 
+const VALID_CLICK_MODES: ReadonlySet<string> = new Set<ClickMode>([
+  "accented",
+  "continuous",
+]);
+
 function clampNumber(
   value: unknown,
   min: number,
@@ -150,6 +156,11 @@ export function sanitizePracticeState(raw: unknown): PracticeAppState | null {
     )
       ? (rawPrefs.preferredTempoMode as TempoMode)
       : DEFAULT_PREFERENCES.preferredTempoMode,
+    preferredClickMode: VALID_CLICK_MODES.has(
+      String(rawPrefs.preferredClickMode),
+    )
+      ? (rawPrefs.preferredClickMode as ClickMode)
+      : DEFAULT_PREFERENCES.preferredClickMode,
     masterVolume: clampNumber(
       rawPrefs.masterVolume,
       0,
