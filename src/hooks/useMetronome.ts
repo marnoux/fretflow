@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
+  ClickMode,
   LadderEvent,
   PracticeGrooveStyle,
   SpeedBurstConfig,
@@ -161,6 +162,8 @@ export interface UseMetronomeOptions {
   initialBpm?: number;
   mode: TempoMode;
   onModeChange?: (mode: TempoMode) => void;
+  clickMode?: ClickMode;
+  onClickModeChange?: (clickMode: ClickMode) => void;
   masterVolume: number;
   ladderStep: number;
   ladderRepsRequired: number;
@@ -171,6 +174,8 @@ export function useMetronome(options: UseMetronomeOptions) {
     initialBpm = 100,
     mode,
     onModeChange,
+    clickMode = "accented",
+    onClickModeChange,
     masterVolume,
     ladderStep,
     ladderRepsRequired,
@@ -211,6 +216,7 @@ export function useMetronome(options: UseMetronomeOptions) {
 
   const bpmRef = useRef<number>(bpm);
   const modeRef = useRef<TempoMode>(mode);
+  const clickModeRef = useRef<ClickMode>(clickMode);
   const grooveStyleRef = useRef<PracticeGrooveStyle>(grooveStyle);
   const burstConfigRef = useRef<SpeedBurstConfig>(burstConfig);
   const timeSignatureRef = useRef<TimeSignature>(timeSignature);
@@ -230,6 +236,10 @@ export function useMetronome(options: UseMetronomeOptions) {
   useEffect(() => {
     modeRef.current = mode;
   }, [mode]);
+
+  useEffect(() => {
+    clickModeRef.current = clickMode;
+  }, [clickMode]);
 
   useEffect(() => {
     grooveStyleRef.current = grooveStyle;
@@ -338,7 +348,14 @@ export function useMetronome(options: UseMetronomeOptions) {
           scheduleDrumGrooveStep(ctx, gain, scheduledTime, stepIndex, sig);
         }
       } else {
-        scheduleClickStep(ctx, gain, scheduledTime, stepIndex, sig);
+        scheduleClickStep(
+          ctx,
+          gain,
+          scheduledTime,
+          stepIndex,
+          sig,
+          clickModeRef.current,
+        );
       }
 
       const totalSteps = getStepsPerMeasure(sig);
@@ -526,6 +543,14 @@ export function useMetronome(options: UseMetronomeOptions) {
     [onModeChange],
   );
 
+  const setClickMode = useCallback(
+    (nextClickMode: ClickMode) => {
+      clickModeRef.current = nextClickMode;
+      onClickModeChange?.(nextClickMode);
+    },
+    [onClickModeChange],
+  );
+
   const toggleMute = useCallback(() => {
     setIsMuted((prev) => !prev);
   }, []);
@@ -656,6 +681,8 @@ export function useMetronome(options: UseMetronomeOptions) {
     setTimeSignature,
     mode,
     setMode,
+    clickMode,
+    setClickMode,
     grooveStyle,
     setGrooveStyle,
     isPlaying,

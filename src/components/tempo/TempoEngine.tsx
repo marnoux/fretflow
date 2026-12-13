@@ -10,6 +10,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type {
+  ClickMode,
   PracticeGrooveStyle,
   SpeedBurstConfig,
   SpeedBurstLiveStatus,
@@ -24,6 +25,7 @@ interface TempoEngineProps {
   bpm: number;
   timeSignature: TimeSignature;
   mode: TempoMode;
+  clickMode: ClickMode;
   grooveStyle: PracticeGrooveStyle;
   isPlaying: boolean;
   activeBeat: number;
@@ -34,6 +36,7 @@ interface TempoEngineProps {
   onBpmChange: (bpm: number) => void;
   onTimeSignatureChange: (sig: TimeSignature) => void;
   onModeChange: (mode: TempoMode) => void;
+  onClickModeChange: (clickMode: ClickMode) => void;
   onGrooveStyleChange: (style: PracticeGrooveStyle) => void;
   onTogglePlay: () => void;
   onToggleMute: () => void;
@@ -41,6 +44,23 @@ interface TempoEngineProps {
 }
 
 const TIME_SIGNATURES: readonly TimeSignature[] = ["4/4", "3/4", "6/8"];
+
+const CLICK_MODE_OPTIONS: readonly {
+  id: ClickMode;
+  label: string;
+  description: string;
+}[] = [
+  {
+    id: "accented",
+    label: "Accented",
+    description: "Accent beat 1 of each bar",
+  },
+  {
+    id: "continuous",
+    label: "Continuous (No Accent)",
+    description: "Even click on every beat with no accent",
+  },
+];
 
 const PRACTICE_GROOVE_OPTIONS: readonly {
   id: PracticeGrooveStyle;
@@ -59,6 +79,7 @@ export function TempoEngine({
   bpm,
   timeSignature,
   mode,
+  clickMode,
   grooveStyle,
   isPlaying,
   activeBeat,
@@ -69,12 +90,14 @@ export function TempoEngine({
   onBpmChange,
   onTimeSignatureChange,
   onModeChange,
+  onClickModeChange,
   onGrooveStyleChange,
   onTogglePlay,
   onToggleMute,
   onTapTempo,
 }: TempoEngineProps) {
   const beatCount = getVisualBeatCount(timeSignature);
+  const isContinuousClick = mode === "click" && clickMode === "continuous";
   const isBurstFiring = isPlaying && burstConfig.enabled && burstStatus.phase === "burst";
   const displayedBpm = isBurstFiring ? burstStatus.effectiveBpm : bpm;
 
@@ -185,7 +208,7 @@ export function TempoEngine({
       >
         {Array.from({ length: beatCount }).map((_, idx) => {
           const isActive = isPlaying && activeBeat === idx;
-          const isDownbeat = idx === 0;
+          const isDownbeat = idx === 0 && !isContinuousClick;
           return (
             <span
               key={idx}
@@ -306,6 +329,38 @@ export function TempoEngine({
           </button>
         </div>
       </div>
+
+      {/* Click Accent Mode Pills (visible when Click mode is selected) */}
+      {mode === "click" && (
+        <div
+          role="group"
+          aria-label="Click accent mode"
+          className="mt-3 flex flex-wrap items-center gap-1.5"
+        >
+          {CLICK_MODE_OPTIONS.map((opt) => {
+            const active = clickMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                id={`btn-click-mode-${opt.id}`}
+                type="button"
+                title={opt.description}
+                onClick={() => onClickModeChange(opt.id)}
+                aria-pressed={active}
+                className={`h-7 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors touch-manipulation ${
+                  active
+                    ? opt.id === "accented"
+                      ? "border-amber-400/70 bg-amber-400/15 text-amber-200"
+                      : "border-teal-400/60 bg-teal-400/15 text-teal-200"
+                    : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Metal & Rock Groove Style Pills (visible when Drum Groove mode is selected) */}
       {mode === "groove" && (

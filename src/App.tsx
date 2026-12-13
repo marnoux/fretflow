@@ -8,6 +8,7 @@ import { useRiffRecorder } from "./hooks/useRiffRecorder";
 import { useWakeLock } from "./hooks/useWakeLock";
 import { usePwaInstall } from "./hooks/usePwaInstall";
 import type {
+  ClickMode,
   MobileTab,
   PracticeBucket,
   PracticeGrooveStyle,
@@ -136,6 +137,16 @@ function AuthenticatedApp() {
     [dispatch],
   );
 
+  const handleClickModeChange = useCallback(
+    (clickMode: ClickMode) => {
+      dispatch({
+        type: "UPDATE_PREFERENCES",
+        payload: { preferredClickMode: clickMode },
+      });
+    },
+    [dispatch],
+  );
+
   // Determine sensible starting BPM from active project's last logged BPM or 100
   const initialBpm = (() => {
     const projectLog = state.logs.find(
@@ -148,6 +159,8 @@ function AuthenticatedApp() {
     initialBpm,
     mode: state.preferences.preferredTempoMode,
     onModeChange: handleModeChange,
+    clickMode: state.preferences.preferredClickMode,
+    onClickModeChange: handleClickModeChange,
     masterVolume: state.preferences.masterVolume,
     ladderStep: state.preferences.bpmLadderStep,
     ladderRepsRequired: state.preferences.bpmLadderRepsRequired,
@@ -605,6 +618,7 @@ function AuthenticatedApp() {
         bpm={metronome.bpm}
         timeSignature={metronome.timeSignature}
         mode={metronome.mode}
+        clickMode={metronome.clickMode}
         grooveStyle={metronome.grooveStyle}
         isPlaying={metronome.isPlaying}
         activeBeat={metronome.activeBeat}
@@ -615,6 +629,7 @@ function AuthenticatedApp() {
         onBpmChange={(nextBpm) => metronome.setBpm(nextBpm)}
         onTimeSignatureChange={metronome.setTimeSignature}
         onModeChange={metronome.setMode}
+        onClickModeChange={metronome.setClickMode}
         onGrooveStyleChange={metronome.setGrooveStyle}
         onTogglePlay={metronome.togglePlay}
         onToggleMute={metronome.toggleMute}

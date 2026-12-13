@@ -7,6 +7,8 @@ export type PracticeBucket = "mechanics" | "repertoire" | "theory" | "freeplay";
 
 export type TempoMode = "click" | "groove";
 
+export type ClickMode = "accented" | "continuous";
+
 export type PracticeGrooveStyle = "rock-pocket" | MetalGrooveId;
 
 export interface SpeedBurstConfig {
@@ -79,6 +81,7 @@ export interface UserPreferences {
   bpmLadderStep: number; // Default: 5
   bpmLadderRepsRequired: number; // Default: 3
   preferredTempoMode: TempoMode; // Default: 'groove'
+  preferredClickMode: ClickMode; // Default: 'accented'
   masterVolume: number; // 0.0 to 1.0
   /** Quick Riff Scratchpad fret/technique ideas (zero-migration JSON sync) */
   riffScratchpads?: RiffScratchpadNote[];
@@ -152,6 +155,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   bpmLadderStep: 5,
   bpmLadderRepsRequired: 3,
   preferredTempoMode: "groove",
+  preferredClickMode: "accented",
   masterVolume: 0.75,
 };
 

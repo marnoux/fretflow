@@ -128,6 +128,11 @@ function sanitizePreferences(raw: unknown): UserPreferences {
       obj.preferredTempoMode === "click" || obj.preferredTempoMode === "groove"
         ? obj.preferredTempoMode
         : DEFAULT_PREFERENCES.preferredTempoMode,
+    preferredClickMode:
+      obj.preferredClickMode === "accented" ||
+      obj.preferredClickMode === "continuous"
+        ? obj.preferredClickMode
+        : DEFAULT_PREFERENCES.preferredClickMode,
     masterVolume: clampNumber(
       obj.masterVolume,
       0,
