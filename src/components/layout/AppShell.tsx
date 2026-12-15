@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   BookMarked,
+  Clock,
   Cloud,
   CloudAlert,
   CloudOff,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import type { MobileTab } from "../../types/practice";
 import type { SyncStatus } from "../../context/PracticeContext";
+import { formatCompactHeaderTime } from "../../utils/featureUsage";
 
 interface AppShellProps {
   isOnline: boolean;
@@ -26,8 +28,10 @@ interface AppShellProps {
   userEmail: string;
   userName: string;
   activeMobileTab: MobileTab;
+  todayPracticeSeconds: number;
   onSelectWorkspaceTab: (tab: MobileTab) => void;
   onPromptInstall: () => void;
+  onOpenPracticeStats: () => void;
   onOpenQuickLog: () => void;
   onOpenSettings: () => void;
   onRefreshSync: () => void;
@@ -60,8 +64,10 @@ export function AppShell({
   userEmail,
   userName,
   activeMobileTab,
+  todayPracticeSeconds,
   onSelectWorkspaceTab,
   onPromptInstall,
+  onOpenPracticeStats,
   onOpenQuickLog,
   onOpenSettings,
   onRefreshSync,
@@ -79,6 +85,7 @@ export function AppShell({
   const isPlayView = activeMobileTab === "play";
   const isTrainView = activeMobileTab === "train";
   const isPracticeView = !isPlayView && !isTrainView;
+  const compactTodayTime = formatCompactHeaderTime(todayPracticeSeconds);
 
   return (
     <div className="min-h-dvh bg-zinc-950 text-zinc-100 overscroll-y-none flex flex-col">
@@ -234,6 +241,22 @@ export function AppShell({
                 Install App
               </button>
             )}
+
+            <button
+              id="btn-header-practice-time"
+              type="button"
+              onClick={onOpenPracticeStats}
+              title="Active practice time today — click for breakdown & feature audit"
+              aria-label={`Practice time today: ${compactTodayTime}. Open practice time and feature usage breakdown.`}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 sm:px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-teal-400/40 hover:text-teal-200 touch-manipulation"
+            >
+              <Clock
+                className="h-3.5 w-3.5 shrink-0 text-teal-400"
+                aria-hidden="true"
+              />
+              <span className="hidden sm:inline text-zinc-400">Today</span>
+              <span className="font-mono tabular-nums">{compactTodayTime}</span>
+            </button>
 
             <button
               id="btn-header-quick-log"

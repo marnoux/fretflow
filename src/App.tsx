@@ -7,8 +7,12 @@ import { useVisualTimer } from "./hooks/useVisualTimer";
 import { useRiffRecorder } from "./hooks/useRiffRecorder";
 import { useWakeLock } from "./hooks/useWakeLock";
 import { usePwaInstall } from "./hooks/usePwaInstall";
-import { useActiveFeatureDwell } from "./hooks/useFeatureTracking";
-import type { FeatureId } from "./types/featureUsage";
+import {
+  useActiveFeatureDwell,
+  usePracticeClock,
+} from "./hooks/useFeatureTracking";
+import type { FeatureId, FeatureWorkspace } from "./types/featureUsage";
+import { getLocalDateKey } from "./utils/featureUsage";
 import type {
   ClickMode,
   MobileTab,
@@ -95,6 +99,9 @@ function AuthenticatedApp() {
   const [isTrainAudioActive, setIsTrainAudioActive] = useState(false);
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<
+    "preferences" | "usage"
+  >("preferences");
   const [quickLogDuration, setQuickLogDuration] = useState(0);
   const [quickLogSectionHint, setQuickLogSectionHint] = useState<
     string | undefined
@@ -416,13 +423,31 @@ function AuthenticatedApp() {
   const pwa = usePwaInstall();
 
   // Keep screen awake whenever practicing (timer, metronome, recording, scale player, or ear trainer active)
-  const { isLocked: isWakeLocked } = useWakeLock(
+  const isPracticeActivityActive =
     timer.isRunning ||
-      metronome.isPlaying ||
-      recorder.isRecording ||
-      isPlayAudioActive ||
-      isTrainAudioActive,
-  );
+    metronome.isPlaying ||
+    recorder.isRecording ||
+    isPlayAudioActive ||
+    isTrainAudioActive;
+
+  const { isLocked: isWakeLocked } = useWakeLock(isPracticeActivityActive);
+
+  // Single deduplicated wall-clock practice timer credited to the currently visible workspace
+  const activeWorkspace: FeatureWorkspace =
+    activeMobileTab === "play"
+      ? "play"
+      : activeMobileTab === "train"
+        ? "train"
+        : "practice";
+
+  usePracticeClock(activeWorkspace, {
+    active: !isHydrating && (!isSettingsOpen || isPracticeActivityActive),
+    keepAlive: isPracticeActivityActive,
+    flushSignal: isSettingsOpen,
+  });
+
+  const todayPracticeSeconds =
+    featureUsage.dailyPractice?.[getLocalDateKey()]?.total ?? 0;
 
   // Track active dwell time for running Practice engines (timer, circuits, metronome, speed-burst, recorder)
   const activePracticeDwellFeatures = useMemo<FeatureId[]>(() => {
@@ -904,10 +929,18 @@ function AuthenticatedApp() {
         userEmail={user?.email ?? ""}
         userName={user?.name || ""}
         activeMobileTab={activeMobileTab}
+        todayPracticeSeconds={todayPracticeSeconds}
         onSelectWorkspaceTab={setActiveMobileTab}
         onPromptInstall={() => void pwa.promptInstall()}
+        onOpenPracticeStats={() => {
+          setSettingsInitialTab("usage");
+          setIsSettingsOpen(true);
+        }}
         onOpenQuickLog={handleOpenQuickLog}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => {
+          setSettingsInitialTab("preferences");
+          setIsSettingsOpen(true);
+        }}
         onRefreshSync={() => void refreshFromServer()}
         topBanner={
           <InstallPromptBanner
@@ -1047,6 +1080,7 @@ function AuthenticatedApp() {
 
       <SettingsModal
         isOpen={isSettingsOpen}
+        initialTab={settingsInitialTab}
         preferences={state.preferences}
         featureUsage={featureUsage}
         canPromptInstall={pwa.canPromptInstall}

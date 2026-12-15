@@ -35,6 +35,7 @@ import { FeatureUsagePanel } from "./FeatureUsagePanel";
 
 interface SettingsModalProps {
   isOpen: boolean;
+  initialTab?: "preferences" | "usage";
   preferences: UserPreferences;
   featureUsage: FeatureUsageState;
   canPromptInstall: boolean;
@@ -66,6 +67,7 @@ const REPS_OPTIONS = [2, 3, 4, 5] as const;
 
 export function SettingsModal({
   isOpen,
+  initialTab = "preferences",
   preferences,
   featureUsage,
   canPromptInstall,
@@ -85,7 +87,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<"preferences" | "usage">(
-    "preferences",
+    initialTab,
   );
   const [importStatus, setImportStatus] = useState<{
     ok: boolean;
@@ -103,6 +105,7 @@ export function SettingsModal({
     if (!isOpen) {
       return;
     }
+    setActiveTab(initialTab);
     setImportStatus(null);
     let alive = true;
     void getVoiceCacheStatus().then((status) => {
@@ -122,7 +125,7 @@ export function SettingsModal({
       setIsPreviewingVoice(false);
       window.removeEventListener("keydown", handleEsc);
     };
-  }, [isOpen, onClose]);
+  }, [initialTab, isOpen, onClose]);
 
   if (!isOpen) {
     return null;
@@ -221,7 +224,7 @@ export function SettingsModal({
             id="settings-modal-title"
             className="text-base font-semibold text-zinc-100"
           >
-            Settings &amp; Feature Audit
+            Settings &amp; Practice Stats
           </h2>
           <button
             id="btn-close-settings"
@@ -234,7 +237,7 @@ export function SettingsModal({
           </button>
         </div>
 
-        {/* Settings Sub-Tabs: Preferences | Feature Usage */}
+        {/* Settings Sub-Tabs: Preferences | Practice & Usage */}
         <div
           role="tablist"
           aria-label="Settings sections"
@@ -268,8 +271,8 @@ export function SettingsModal({
             }`}
           >
             <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Feature Usage</span>
-            <span className="rounded-md bg-zinc-900/90 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 tabular-nums">
+            <span>Practice &amp; Usage</span>
+            <span className="hidden sm:inline rounded-md bg-zinc-900/90 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 tabular-nums">
               {unusedCount} unused
             </span>
           </button>

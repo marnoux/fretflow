@@ -73,6 +73,17 @@ export interface FeatureUsageEntry {
   lastUsedAt: string;
 }
 
+export interface DailyPracticeBucket {
+  /** Deduplicated active wall-clock practice seconds for this local calendar day */
+  total: number;
+  /** Active seconds spent in the Play workspace */
+  play: number;
+  /** Active seconds spent in the Train workspace */
+  train: number;
+  /** Active seconds spent in the Practice workspace */
+  practice: number;
+}
+
 export interface FeatureUsageState {
   schemaVersion: 1;
   /** ISO timestamp when this tracking period began */
@@ -81,6 +92,8 @@ export interface FeatureUsageState {
   resetAt?: string;
   /** Usage metrics keyed by FeatureId */
   features: Partial<Record<FeatureId, FeatureUsageEntry>>;
+  /** Deduplicated wall-clock practice seconds keyed by local date (YYYY-MM-DD) */
+  dailyPractice?: Record<string, DailyPracticeBucket>;
 }
 
 export interface FeatureUsageBatch {
@@ -88,6 +101,8 @@ export interface FeatureUsageBatch {
   seconds?: Partial<Record<FeatureId, number>>;
   /** Features that crossed dwell threshold and should get +1 use only if not explicitly tracked recently */
   implicitUses?: FeatureId[];
+  /** Deduplicated wall-clock active seconds by primary workspace */
+  practiceSeconds?: Partial<Record<FeatureWorkspace, number>>;
 }
 
 export type FeatureUsageStatus = "unused" | "rare" | "active";

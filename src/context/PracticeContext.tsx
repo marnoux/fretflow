@@ -1319,7 +1319,11 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
 
       const nextUsage = applyFeatureUsageBatch(
         latestPreferencesRef.current.featureUsage,
-        { uses: resolvedUses, seconds: batch.seconds },
+        {
+          uses: resolvedUses,
+          seconds: batch.seconds,
+          practiceSeconds: batch.practiceSeconds,
+        },
         now,
       );
       if (nextUsage === latestPreferencesRef.current.featureUsage) {
@@ -1365,6 +1369,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       trackingStartedAt: nowIso,
       resetAt: nowIso,
       features: {},
+      dailyPractice: {},
     };
     lastExplicitTrackMsRef.current = {};
     const nextPreferences: UserPreferences = {

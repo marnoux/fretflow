@@ -1,4 +1,5 @@
 import type {
+  DailyPracticeBucket,
   FeatureDefinition,
   FeatureId,
   FeatureUsageBatch,
@@ -9,6 +10,8 @@ import type {
 } from "../types/featureUsage";
 
 const MAX_ACTIVE_DAYS = 180;
+const MAX_DAILY_PRACTICE_DAYS = 365;
+const MAX_SECONDS_PER_DAY = 86_400;
 const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 export const WORKSPACE_LABELS: Record<FeatureWorkspace, string> = {
@@ -348,6 +351,35 @@ function normalizeActiveDays(raw: unknown): string[] {
   return Array.from(unique).sort().slice(-MAX_ACTIVE_DAYS);
 }
 
+function sanitizeDailyPractice(
+  raw: unknown,
+): Record<string, DailyPracticeBucket> {
+  if (!raw || typeof raw !== "object") return {};
+  const obj = raw as Record<string, unknown>;
+  const entries: [string, DailyPracticeBucket][] = [];
+
+  for (const [key, val] of Object.entries(obj)) {
+    if (!DATE_KEY_PATTERN.test(key) || !val || typeof val !== "object") {
+      continue;
+    }
+    const item = val as Record<string, unknown>;
+    const play = clampInt(item.play, 0, MAX_SECONDS_PER_DAY);
+    const train = clampInt(item.train, 0, MAX_SECONDS_PER_DAY);
+    const practice = clampInt(item.practice, 0, MAX_SECONDS_PER_DAY);
+    const total = Math.min(MAX_SECONDS_PER_DAY, play + train + practice);
+    if (total === 0) continue;
+    entries.push([key, { total, play, train, practice }]);
+  }
+
+  entries.sort(([a], [b]) => a.localeCompare(b));
+  const trimmed = entries.slice(-MAX_DAILY_PRACTICE_DAYS);
+  const out: Record<string, DailyPracticeBucket> = {};
+  for (const [k, v] of trimmed) {
+    out[k] = v;
+  }
+  return out;
+}
+
 export function createDefaultFeatureUsageState(
   nowIso: string = new Date().toISOString(),
 ): FeatureUsageState {
@@ -355,6 +387,7 @@ export function createDefaultFeatureUsageState(
     schemaVersion: 1,
     trackingStartedAt: nowIso,
     features: {},
+    dailyPractice: {},
   };
 }
 
@@ -402,11 +435,14 @@ export function sanitizeFeatureUsageState(raw: unknown): FeatureUsageState {
     }
   }
 
+  const dailyPractice = sanitizeDailyPractice(obj.dailyPractice);
+
   return {
     schemaVersion: 1,
     trackingStartedAt,
     ...(resetAt ? { resetAt } : {}),
     features,
+    dailyPractice,
   };
 }
 
@@ -431,15 +467,22 @@ export function applyFeatureUsageBatch(
     }
   }
 
-  if (touchedIds.size === 0) {
+  const addPlay = Math.max(0, Math.round(batch.practiceSeconds?.play ?? 0));
+  const addTrain = Math.max(0, Math.round(batch.practiceSeconds?.train ?? 0));
+  const addPractice = Math.max(
+    0,
+    Math.round(batch.practiceSeconds?.practice ?? 0),
+  );
+  const hasPracticeSeconds = addPlay > 0 || addTrain > 0 || addPractice > 0;
+
+  if (touchedIds.size === 0 && !hasPracticeSeconds) {
     return base;
   }
 
   const nowIso = now.toISOString();
   const todayKey = getLocalDateKey(now);
-  const nextFeatures: Partial<Record<FeatureId, FeatureUsageEntry>> = {
-    ...base.features,
-  };
+  const nextFeatures: Partial<Record<FeatureId, FeatureUsageEntry>> =
+    touchedIds.size > 0 ? { ...base.features } : base.features;
 
   for (const id of touchedIds) {
     const addUses = Math.max(0, Math.round(batch.uses?.[id] ?? 0));
@@ -448,7 +491,10 @@ export function applyFeatureUsageBatch(
 
     const prev = nextFeatures[id];
     const nextActiveDays = prev ? [...prev.activeDays] : [];
-    if (nextActiveDays[nextActiveDays.length - 1] !== todayKey && !nextActiveDays.includes(todayKey)) {
+    if (
+      nextActiveDays[nextActiveDays.length - 1] !== todayKey &&
+      !nextActiveDays.includes(todayKey)
+    ) {
       nextActiveDays.push(todayKey);
       nextActiveDays.sort();
       if (nextActiveDays.length > MAX_ACTIVE_DAYS) {
@@ -465,17 +511,75 @@ export function applyFeatureUsageBatch(
     };
   }
 
+  let nextDailyPractice = base.dailyPractice ?? {};
+  if (hasPracticeSeconds) {
+    const prevDay = nextDailyPractice[todayKey] ?? {
+      total: 0,
+      play: 0,
+      train: 0,
+      practice: 0,
+    };
+    const play = Math.min(MAX_SECONDS_PER_DAY, prevDay.play + addPlay);
+    const train = Math.min(MAX_SECONDS_PER_DAY, prevDay.train + addTrain);
+    const practice = Math.min(
+      MAX_SECONDS_PER_DAY,
+      prevDay.practice + addPractice,
+    );
+    const total = Math.min(MAX_SECONDS_PER_DAY, play + train + practice);
+
+    const updatedMap: Record<string, DailyPracticeBucket> = {
+      ...nextDailyPractice,
+      [todayKey]: { total, play, train, practice },
+    };
+    const keys = Object.keys(updatedMap);
+    if (keys.length > MAX_DAILY_PRACTICE_DAYS) {
+      keys.sort();
+      const dropCount = keys.length - MAX_DAILY_PRACTICE_DAYS;
+      for (let i = 0; i < dropCount; i += 1) {
+        delete updatedMap[keys[i]];
+      }
+    }
+    nextDailyPractice = updatedMap;
+  }
+
   return {
     ...base,
     features: nextFeatures,
+    dailyPractice: nextDailyPractice,
   };
+}
+
+function mergeDailyPracticeMaps(
+  a: Record<string, DailyPracticeBucket> | undefined,
+  b: Record<string, DailyPracticeBucket> | undefined,
+): Record<string, DailyPracticeBucket> {
+  const keys = Array.from(
+    new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})]),
+  )
+    .filter((k) => DATE_KEY_PATTERN.test(k))
+    .sort()
+    .slice(-MAX_DAILY_PRACTICE_DAYS);
+
+  const merged: Record<string, DailyPracticeBucket> = {};
+  for (const key of keys) {
+    const ba = a?.[key];
+    const bb = b?.[key];
+    const play = Math.max(ba?.play ?? 0, bb?.play ?? 0);
+    const train = Math.max(ba?.train ?? 0, bb?.train ?? 0);
+    const practice = Math.max(ba?.practice ?? 0, bb?.practice ?? 0);
+    const total = Math.min(MAX_SECONDS_PER_DAY, play + train + practice);
+    if (total > 0) {
+      merged[key] = { total, play, train, practice };
+    }
+  }
+  return merged;
 }
 
 /**
  * Idempotent cross-device merge for FeatureUsageState.
  * Honors whichever side has a newer explicit `resetAt`; otherwise keeps the
- * earliest tracking start and joins each feature by max(uses), max(seconds),
- * union(activeDays), min(firstUsedAt), max(lastUsedAt).
+ * earliest tracking start and joins each feature and daily practice bucket by
+ * max values + union of active days.
  */
 export function mergeFeatureUsageStates(
   a: FeatureUsageState | undefined,
@@ -489,20 +593,31 @@ export function mergeFeatureUsageStates(
   const resetB = b.resetAt ? Date.parse(b.resetAt) : 0;
 
   if (resetA > 0 && resetA > resetB) {
-    // Side A was reset more recently than B's last reset; if B hasn't been reset
-    // since A's reset, keep A (and only merge B features touched strictly after resetA).
     const filteredB: Partial<Record<FeatureId, FeatureUsageEntry>> = {};
     for (const [k, entry] of Object.entries(b.features)) {
       if (entry && Date.parse(entry.lastUsedAt) > resetA) {
         filteredB[k as FeatureId] = entry;
       }
     }
-    if (Object.keys(filteredB).length === 0) return a;
+    const resetDayA = getLocalDateKey(new Date(resetA));
+    const filteredDailyB: Record<string, DailyPracticeBucket> = {};
+    for (const [dayKey, bucket] of Object.entries(b.dailyPractice ?? {})) {
+      if (dayKey > resetDayA) {
+        filteredDailyB[dayKey] = bucket;
+      }
+    }
+    if (
+      Object.keys(filteredB).length === 0 &&
+      Object.keys(filteredDailyB).length === 0
+    ) {
+      return a;
+    }
     return mergeFeatureUsageStates(a, {
       schemaVersion: 1,
       trackingStartedAt: a.trackingStartedAt,
       resetAt: a.resetAt,
       features: filteredB,
+      dailyPractice: filteredDailyB,
     });
   }
 
@@ -513,13 +628,26 @@ export function mergeFeatureUsageStates(
         filteredA[k as FeatureId] = entry;
       }
     }
-    if (Object.keys(filteredA).length === 0) return b;
+    const resetDayB = getLocalDateKey(new Date(resetB));
+    const filteredDailyA: Record<string, DailyPracticeBucket> = {};
+    for (const [dayKey, bucket] of Object.entries(a.dailyPractice ?? {})) {
+      if (dayKey > resetDayB) {
+        filteredDailyA[dayKey] = bucket;
+      }
+    }
+    if (
+      Object.keys(filteredA).length === 0 &&
+      Object.keys(filteredDailyA).length === 0
+    ) {
+      return b;
+    }
     return mergeFeatureUsageStates(
       {
         schemaVersion: 1,
         trackingStartedAt: b.trackingStartedAt,
         resetAt: b.resetAt,
         features: filteredA,
+        dailyPractice: filteredDailyA,
       },
       b,
     );
@@ -577,11 +705,14 @@ export function mergeFeatureUsageStates(
     }
   }
 
+  const mergedDaily = mergeDailyPracticeMaps(a.dailyPractice, b.dailyPractice);
+
   return {
     schemaVersion: 1,
     trackingStartedAt,
     ...(resetAt ? { resetAt } : {}),
     features: mergedFeatures,
+    dailyPractice: mergedDaily,
   };
 }
 
@@ -618,6 +749,179 @@ export function getTrackingDaysCount(
   return Math.max(1, diffDays + 1);
 }
 
+export interface DailyPracticePoint {
+  dateKey: string;
+  weekdayShort: string;
+  dayLetter: string;
+  dateLabel: string;
+  isToday: boolean;
+  total: number;
+  play: number;
+  train: number;
+  practice: number;
+}
+
+export interface PracticeTimeSummary {
+  todaySeconds: number;
+  last7DaysSeconds: number;
+  last30DaysSeconds: number;
+  allTimeSeconds: number;
+  byWorkspaceAllTime: Record<FeatureWorkspace, number>;
+  byWorkspaceLast7Days: Record<FeatureWorkspace, number>;
+  activeDaysCount: number;
+  currentStreakDays: number;
+  bestStreakDays: number;
+  last14Days: DailyPracticePoint[];
+  maxDailySecondsIn14Days: number;
+}
+
+const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+function parseLocalDateKey(dateKey: string): Date {
+  const [y, m, d] = dateKey.split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+}
+
+function addLocalDays(base: Date, deltaDays: number): Date {
+  const d = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+  d.setDate(d.getDate() + deltaDays);
+  return d;
+}
+
+/**
+ * Computes deduplicated practice time totals, workspace split, streaks, and
+ * 14-day daily history from `state.dailyPractice`.
+ */
+export function computePracticeTimeSummary(
+  state: FeatureUsageState,
+  now: Date = new Date(),
+): PracticeTimeSummary {
+  const daily = state.dailyPractice ?? {};
+  const todayKey = getLocalDateKey(now);
+  const cutoff7Key = getLocalDateKey(addLocalDays(now, -6));
+  const cutoff30Key = getLocalDateKey(addLocalDays(now, -29));
+
+  let todaySeconds = 0;
+  let last7DaysSeconds = 0;
+  let last30DaysSeconds = 0;
+  let allTimeSeconds = 0;
+  const byWorkspaceAllTime: Record<FeatureWorkspace, number> = {
+    play: 0,
+    train: 0,
+    practice: 0,
+  };
+  const byWorkspaceLast7Days: Record<FeatureWorkspace, number> = {
+    play: 0,
+    train: 0,
+    practice: 0,
+  };
+
+  const activeDayKeys: string[] = [];
+
+  for (const [dateKey, bucket] of Object.entries(daily)) {
+    if (!DATE_KEY_PATTERN.test(dateKey) || !bucket || bucket.total <= 0) {
+      continue;
+    }
+    activeDayKeys.push(dateKey);
+    allTimeSeconds += bucket.total;
+    byWorkspaceAllTime.play += bucket.play;
+    byWorkspaceAllTime.train += bucket.train;
+    byWorkspaceAllTime.practice += bucket.practice;
+
+    if (dateKey === todayKey) {
+      todaySeconds += bucket.total;
+    }
+    if (dateKey >= cutoff7Key && dateKey <= todayKey) {
+      last7DaysSeconds += bucket.total;
+      byWorkspaceLast7Days.play += bucket.play;
+      byWorkspaceLast7Days.train += bucket.train;
+      byWorkspaceLast7Days.practice += bucket.practice;
+    }
+    if (dateKey >= cutoff30Key && dateKey <= todayKey) {
+      last30DaysSeconds += bucket.total;
+    }
+  }
+
+  activeDayKeys.sort();
+  const activeSet = new Set(activeDayKeys);
+
+  // Current streak: start from today if practiced today, otherwise yesterday so
+  // an ongoing streak isn't shown as broken before the day's session.
+  let currentStreakDays = 0;
+  let cursor = activeSet.has(todayKey) ? now : addLocalDays(now, -1);
+  while (activeSet.has(getLocalDateKey(cursor))) {
+    currentStreakDays += 1;
+    cursor = addLocalDays(cursor, -1);
+  }
+
+  // Best streak across recorded history
+  let bestStreakDays = 0;
+  let run = 0;
+  let prevDate: Date | null = null;
+  for (const key of activeDayKeys) {
+    const dt = parseLocalDateKey(key);
+    if (prevDate) {
+      const expectedNext = getLocalDateKey(addLocalDays(prevDate, 1));
+      run = key === expectedNext ? run + 1 : 1;
+    } else {
+      run = 1;
+    }
+    if (run > bestStreakDays) bestStreakDays = run;
+    prevDate = dt;
+  }
+
+  // Last 14 calendar days (oldest -> today)
+  const last14Days: DailyPracticePoint[] = [];
+  let maxDailySecondsIn14Days = 0;
+  for (let offset = -13; offset <= 0; offset += 1) {
+    const dayDate = addLocalDays(now, offset);
+    const key = getLocalDateKey(dayDate);
+    const bucket = daily[key];
+    const total = bucket?.total ?? 0;
+    if (total > maxDailySecondsIn14Days) maxDailySecondsIn14Days = total;
+    const weekdayShort = WEEKDAYS_SHORT[dayDate.getDay()] ?? "";
+    last14Days.push({
+      dateKey: key,
+      weekdayShort,
+      dayLetter: weekdayShort.slice(0, 1),
+      dateLabel: `${MONTHS_SHORT[dayDate.getMonth()]} ${dayDate.getDate()}`,
+      isToday: offset === 0,
+      total,
+      play: bucket?.play ?? 0,
+      train: bucket?.train ?? 0,
+      practice: bucket?.practice ?? 0,
+    });
+  }
+
+  return {
+    todaySeconds,
+    last7DaysSeconds,
+    last30DaysSeconds,
+    allTimeSeconds,
+    byWorkspaceAllTime,
+    byWorkspaceLast7Days,
+    activeDaysCount: activeDayKeys.length,
+    currentStreakDays,
+    bestStreakDays,
+    last14Days,
+    maxDailySecondsIn14Days,
+  };
+}
+
 export function formatUsageDuration(totalSeconds: number): string {
   const s = Math.max(0, Math.round(totalSeconds));
   if (s === 0) return "0s";
@@ -627,6 +931,18 @@ export function formatUsageDuration(totalSeconds: number): string {
   if (mins < 60) {
     return remSec > 0 ? `${mins}m ${remSec}s` : `${mins}m`;
   }
+  const hrs = Math.floor(mins / 60);
+  const remMin = mins % 60;
+  return remMin > 0 ? `${hrs}h ${remMin}m` : `${hrs}h`;
+}
+
+/** Compact duration for the header pill (e.g. "0m", "45s", "18m", "1h 12m") */
+export function formatCompactHeaderTime(totalSeconds: number): string {
+  const s = Math.max(0, Math.round(totalSeconds));
+  if (s === 0) return "0m";
+  if (s < 60) return `${s}s`;
+  const mins = Math.floor(s / 60);
+  if (mins < 60) return `${mins}m`;
   const hrs = Math.floor(mins / 60);
   const remMin = mins % 60;
   return remMin > 0 ? `${hrs}h ${remMin}m` : `${hrs}h`;
@@ -657,6 +973,7 @@ export function formatFeatureUsageReportMarkdown(
 ): string {
   const daysTracked = getTrackingDaysCount(state, now.getTime());
   const startedDate = state.trackingStartedAt.slice(0, 10);
+  const practiceSummary = computePracticeTimeSummary(state, now);
 
   const rows = FEATURE_CATALOG.map((def) => {
     const entry = state.features[def.id];
@@ -681,8 +998,15 @@ export function formatFeatureUsageReportMarkdown(
     .sort((a, b) => b.seconds - a.seconds || b.uses - a.uses);
 
   const lines: string[] = [
-    `# FretFlow Feature Usage Report`,
+    `# FretFlow Practice & Feature Usage Report`,
     `Tracking since ${startedDate} (${daysTracked} day${daysTracked === 1 ? "" : "s"}) · ${rows.length - unused.length}/${rows.length} features used · ${unused.length} unused`,
+    "",
+    `## Practice Time (Deduplicated)`,
+    `- **Today:** ${formatUsageDuration(practiceSummary.todaySeconds)}`,
+    `- **Last 7 days:** ${formatUsageDuration(practiceSummary.last7DaysSeconds)}`,
+    `- **Last 30 days:** ${formatUsageDuration(practiceSummary.last30DaysSeconds)}`,
+    `- **All time:** ${formatUsageDuration(practiceSummary.allTimeSeconds)} (Play ${formatUsageDuration(practiceSummary.byWorkspaceAllTime.play)} · Train ${formatUsageDuration(practiceSummary.byWorkspaceAllTime.train)} · Practice ${formatUsageDuration(practiceSummary.byWorkspaceAllTime.practice)})`,
+    `- **Active days:** ${practiceSummary.activeDaysCount} · **Streak:** ${practiceSummary.currentStreakDays}d (best ${practiceSummary.bestStreakDays}d)`,
     "",
   ];
 
