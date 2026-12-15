@@ -30,3 +30,13 @@ Thumbs.db
 *.njsproj
 *.sln
 *.sw?
+
+# Transcribe: the 83 MB full Beat This! model is local-only (download it with scripts/transcribe-spike/README.md)
+public/models/beat-this-final0.onnx
+
+# Transcribe spike scratch folders (scripts/transcribe-spike/README.md)
+/songs/
+/ckpt/
+/harness-out/
+/.venv/
+__pycache__/

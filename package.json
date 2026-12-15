@@ -14,7 +14,10 @@
     "generate-pwa-assets": "pwa-assets-generator --config pwa-assets.config.ts"
   },
   "dependencies": {
+    "@jgorset/beat-this": "1.2.0",
+    "fft.js": "4.0.4",
     "lucide-react": "^0.469.0",
+    "onnxruntime-web": "1.23.2",
     "pocketbase": "^0.29.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

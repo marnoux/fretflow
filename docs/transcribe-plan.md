@@ -1,0 +1,241 @@
+# Transcribe — plan
+
+A new FretFlow section: add a song, and the app works out its **tempo map**,
+**time signature**, **key signature** and **chord per bar**, then lets you fix,
+loop, practise and export the result.
+
+## Getting the audio
+
+Spotify does not give third-party apps the audio. Full tracks are never
+streamed to other apps, 30-second previews now come back empty for most
+tracks, and the old Audio Analysis / Audio Features endpoints (tempo, key,
+bars) are blocked for new apps since November 2024. Ripping audio from Spotify
+would break its terms and DRM, so FretFlow won't do that.
+
+- **Upload** a file you own (MP3, M4A, WAV, FLAC; what the browser can decode).
+- **Spotify link** fills in the title and cover art (oEmbed). The audio then
+  comes from either an upload or **listen along**: play the song on Spotify
+  (best on another device or speaker) while FretFlow records through the mic.
+  On desktop Chrome, capturing the Spotify tab's audio may work; DRM may
+  silence it (checked in Phase 0).
+
+## Where the analysis runs: on the device
+
+Offline-first like the rest of FretFlow, nothing uploaded, no server cost.
+Everything runs in a Web Worker with ONNX Runtime Web (WebGPU when available,
+otherwise WebAssembly).
+
+| Job | How | License |
+|---|---|---|
+| Beats and downbeats → tempo map, time signature | **Beat This!** (CPJKU, ISMIR 2024), browser port `@jgorset/beat-this`; `small0` checkpoint (≈10 MB) for phones, `final0` (83 MB) as the accurate option | MIT (code and weights) |
+| Chords | **Large-Vocabulary Chord Recognition** (Music X Lab, ISMIR 2019), weights from the `lv-chordia` PyPI package, exported to ONNX (1 model ≈ 2 MB, 5-model ensemble ≈ 9 MB) + our TypeScript port of its HMM decoder | MIT |
+| Key and tuning | Our own TypeScript: CQT chroma + key profiles, tuning estimate | — |
+
+Essentia.js is avoided: it is AGPL, and this repository is public with no
+license.
+
+**Plan B** (decided at the end of Phase 0): if phones are too slow, the same
+pipeline runs in a small Python worker on Fly next to PocketBase.
+
+## Pipeline
+
+1. Decode the file and resample to mono 22,050 Hz (main thread), hand the
+   samples to the worker.
+2. Log-mel spectrogram → Beat This! → beat and downbeat times.
+3. Bars run from one downbeat to the next. Beats per bar → time signature per
+   section; bar length → BPM per bar → tempo sections.
+4. Hybrid constant-Q spectrum (288 bins, 36 per octave, from F♯0) → tuning
+   offset; chord network → per-frame chord probabilities.
+5. HMM decode with chord changes encouraged on detected beats; snap to bars:
+   one chord if it holds most of the bar, otherwise split at the beat
+   ("Am | G"). The network has no power-chord class, so a **power-chord check**
+   (strong root and fifth, major/minor third ambiguous) labels "A5".
+6. Key: chord and chroma evidence against all 24 keys, smoothed over bars to
+   catch key changes, then best fit against FretFlow's own scales
+   ("A Phrygian", not just "A minor").
+7. Every result keeps a confidence and the runner-up alternatives.
+
+## What you see
+
+- **Summary chips:** `120 BPM · steady` · `4/4` · `E minor · 1♯ (E Aeolian)` ·
+  `Tuning −14¢`
+- **Tempo map:** BPM per bar, tempo sections ("bars 1–32: 120, 33–48: 140"),
+  drift flagged on live recordings.
+- **Chord chart:** lead-sheet grid, 4 bars per row, bar numbers, time-signature
+  changes as badges on their bar, key changes as a banner row, low-confidence
+  chords marked "?".
+- **Player:** tap a bar to seek, loop a bar range, slow to 50–100 % with pitch
+  kept, optional click on the detected beats, tap a chord to hear it.
+
+## Fixing mistakes (core feature)
+
+Typical errors: tempo halved or doubled, bar 1 one beat off, 7/8 or 5/4 read
+as 4/4, 6/8 vs 3/4, major/minor or relative-key mix-ups, distorted chords.
+
+One-tap fixes: ×2 / ÷2 tempo, move bar 1 by ±1 beat, set time signature or key
+from bar N, chord picker with the top 3 guesses plus the full list. Edits are
+stored as a layer over the automatic result, each with "reset to auto".
+
+## MIDI export (and REAPER)
+
+A Standard MIDI File (type 1) written by a small in-app writer, no dependency:
+
+- **Tempo:** one tempo event per beat by default, so the DAW grid lands on
+  every detected beat even when the band drifts. Option: per bar or per tempo
+  section for a tidier map. (MIDI has no tempo ramps; per-beat steps cover it.)
+- **Time signatures** at every bar where they change.
+- **Key signatures** at every key change. MIDI only stores sharps/flats plus
+  major/minor, so modes go in as their key signature (A Phrygian → 1 flat) with
+  a text label "A Phrygian".
+- **Text markers** for key names and chord names.
+- **Optional chord track:** each bar's chord as held notes.
+- **Alignment:** bar 1 sits on the first downbeat; anything before it becomes a
+  short pickup bar, so audio and MIDI both start at the very beginning of the
+  project.
+- **In REAPER:** drag the `.mid` in and tick "Merge MIDI tempo map into project
+  tempo map", then drop the audio at the project start. Tempo and time
+  signatures come across; whether key signatures and text markers become
+  project markers (or stay inside the MIDI item) is tested with a real file.
+- **Fallback:** if markers don't come through, also write a REAPER project
+  (`.rpp`, plain text) with the tempo map, key-change and chord markers, and
+  the audio already on a track.
+- On iPhone the file leaves through the share sheet (AirDrop, Files).
+
+## Fits with the rest of FretFlow
+
+- **Open in Play:** key → root and scale; a bar range → Custom Progression
+  ("any" chord steps with `durationBeats`); time signature (maps to
+  `PLAY_TIME_SIGNATURES`); BPM.
+- **Make Project:** title and target BPM from the tempo map.
+- **Feature usage:** `transcribe.*` feature IDs; time in Transcribe counts as
+  practice.
+
+## Data
+
+- **Audio:** IndexedDB only, like riff clips; never uploaded.
+- **Results:** new owner-only `fretflow_transcriptions` collection: title,
+  artist, Spotify URL, duration, analysis JSON, edits JSON, analyzer version,
+  audio SHA-256 (to relink the file on another device).
+- **Models:** served by the app and cached on first use (CacheFirst, like the
+  voice pack), not precached, so installing FretFlow stays light.
+
+## Code layout
+
+- `src/types/transcribe.ts`
+- `src/workers/transcribe.worker.ts`
+- `src/utils/transcribe/` — decode, CQT and tuning, chord decoder, rhythm
+  (bars, meter, tempo map), key, MIDI writer
+- `src/utils/transcribeStore.ts` (IndexedDB)
+- `src/components/transcribe/` — workspace view, import, library, progress,
+  summary chips, tempo chart, chord chart, bar edit sheet, player
+- `MobileTab` / `MobileTabNav` (6th tab), `AppShell` desktop nav,
+  `scripts/lib/schema.mjs`
+
+## Phases
+
+Each phase is typechecked, built and verified before it is pushed.
+
+| # | Phase | Done when |
+|---|---|---|
+| 0 | **Spike:** both models in the browser on a phone | Outputs match the original Python on test songs; speed and memory known on iPhone and Android; licenses, Spotify oEmbed CORS, tab-audio capture and a REAPER test `.mid` checked. Decides device vs server. |
+| 1 | Tab, import, library, player | Upload and Spotify links work, songs listed, player with seek/loop/speed, PocketBase collection. No analysis yet. |
+| 2 | Beats → tempo map and time signature | Progress UI, beat-grid click, tempo/downbeat/meter fixes, **MIDI export with tempo map and time signatures** |
+| 3 | Key signature, key changes, scale fit | Key fix; **key signatures and key markers in the MIDI export** |
+| 4 | Chord per bar | Chart, confidence, chord picker, audition; **chord markers and optional chord track in the MIDI export** (REAPER `.rpp` if markers don't import) |
+| 5 | Listen along for Spotify songs | Mic recording, tab capture where it works |
+| 6 | Open in Play, Make Project, feature tracking | |
+
+## Phase 0 results (so far)
+
+Test page: `/transcribe-spike.html` (not linked from the app, not cached by the
+service worker). Scripts and how to rerun them: `scripts/transcribe-spike/README.md`.
+
+**Matches the original Python.** The ONNX models give the same outputs as
+PyTorch (largest difference 1e-4). The browser CQT is within 0.8 % of librosa
+(per-bin correlation 0.998 or better). The TypeScript chord decoder gives the
+same segments as lv-chordia's own decoder on every test song. Browser beats
+land within 20 ms of the Python beats.
+
+**Accuracy on the six synthetic test songs** (5-model chord average; full
+Beat This! model, with the small model in brackets where it differs):
+
+| Song | Beats F | Downbeats F | Tempo | Meter | Key | Chords per bar |
+|---|---|---|---|---|---|---|
+| Pop 4/4, C | 0.98 | 0.97 | 120.1 | ✓ | ✓ | 1.00 |
+| Same, tuned −30 ¢ | 0.98 (0.97) | 0.97 (0.94) | 120.1 | ✓ | ✓ | 1.00 (0.98) |
+| Waltz 3/4, Am | 0.99 | 0.97 | 95.9 | ✓ | ✓ | 1.00 |
+| 100 → 140 BPM, Em | 1.00 (0.83) | 0.97 (0.73) | 100 → 139.8 from bar 9 ✓ (small: missed) | ✓ | ✓ | 1.00 (0.96) |
+| 5/4, D | 0.99 (1.00) | 0.96 (1.00) | 110.0 | ✓ | ✓ | 0.99 (1.00) |
+| Drop A power chords | 0.99 | 0.97 | 160.1 | ✓ | ✓ | 1.00 (root and maj/min) |
+
+Fixes made along the way:
+
+- **Tuning.** librosa's tuning estimate only covers ±16 ¢, so a song 30 ¢
+  flat came out with 25 % of its chords right. Estimating at semitone
+  resolution fixes it (−28 ¢ measured, chords 100 %).
+- **Odd meters.** The beat model's downbeats fall apart in 5/4 (bars of one to
+  three beats). When the detected bars are irregular but the beats are steady,
+  a meter check fits one steady grid of 2–7 beats. It uses the downbeat
+  activation and the chord changes together.
+- **Tempo.** Beat times come in 20 ms steps, so the median interval read
+  110 BPM as 111.1. Averaging the intervals near the median gives 110.0. A
+  beat the tracker dropped right at the tempo change (bar 9 came out with 3
+  beats) is now put back when the beats on either side are steady.
+- **Relative keys.** Chord functions now weigh more than raw chroma, because
+  distortion skews chroma. Starting or ending on a key's tonic chord breaks the
+  tie between relative keys (C major and A minor, for example).
+
+Known gaps, for later phases:
+
+- **Power chords.** The chord network has no power-chord class. A distorted
+  fifth sounds major: the sum tone of root and fifth lands on the major third.
+  The spike marks a chord "5" only when the network can't decide between major
+  and minor, which caught 5–6 of 17 bars. Phase 4 needs a real fix, either a
+  learned rule from real recordings or a user setting such as "this song is
+  power chords".
+- **The small beat model fails on the tempo change.** Its beats fall apart
+  after the jump to 140 BPM. The full model handles it.
+- **Meter changes inside a song** are kept as the tracker reports them. The
+  steady-grid check only replaces bars when the whole song is irregular.
+- All of this is synthetic audio. The real test set (see Testing) decides
+  Phases 2–4.
+
+**Speed** in headless Chromium in the cloud container. This is CPU only,
+single-threaded WebAssembly, and not cross-origin isolated, which is the same
+setup the app will have on a phone without WebGPU. Times are seconds of work
+per minute of song:
+
+| Step | Time |
+|---|---|
+| Beats, small model (10.5 MB) | 7–14 s |
+| Beats, full model (83 MB) | 14–27 s |
+| Chords, 5-model average (9.4 MB) | ~9 s |
+| Chords, single model (1.9 MB) | ~2 s |
+| Tuning, spectrum, decoding, key, bars | under 1 s |
+| Model load (first run) | 2.2 s small, 5 s full, 0.5 s chords |
+
+A 4-minute song takes about 45 s with the small beat model and the single
+chord model, and about 1½–2 minutes with the full beat model and the 5-model
+average. The per-minute figures run high on these ~30 s test songs because the
+beat model works in 30 s windows.
+
+Still to check on real phones: iPhone and Android timings with WebGPU and with
+CPU, memory, Spotify oEmbed, tab-audio capture on desktop, and the `.mid` in
+REAPER.
+
+## Testing
+
+- **Synthetic songs** rendered with known tempo, meter, key and chords; the
+  pipeline must recover them. Automatic and copyright-free.
+- **Real test set** from songs you own (pop/rock, Drop A metal, one odd meter,
+  one tempo change, one live recording) with hand-written answers, scored after
+  each phase.
+- **Unit tests** (vitest) for the pure logic: bar snapping, tempo map, key
+  scoring, chord label mapping, MIDI writer.
+
+## Open decisions
+
+1. Navigation: Transcribe as a 6th bottom tab (fit checked at 360 px in
+   Phase 1) or inside Play/Projects.
+2. Chord detail: simple by default (major, minor, 5, 7) with a "detailed"
+   toggle, or detailed only.

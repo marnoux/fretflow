@@ -3,6 +3,22 @@ import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
+  build: {
+    rollupOptions: {
+      input: {
+        main: "index.html",
+        // Phase 0 Transcribe test page (not linked from the app)
+        transcribeSpike: "transcribe-spike.html",
+      },
+    },
+  },
+  // ONNX Runtime Web finds its .wasm next to its own module; keep Vite from pre-bundling it
+  optimizeDeps: {
+    exclude: ["onnxruntime-web"],
+  },
+  worker: {
+    format: "es",
+  },
   plugins: [
     react(),
     VitePWA({
@@ -54,6 +70,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
+        // The Transcribe test page and its worker/runtime stay out of the offline precache
+        globIgnores: ["**/transcribe-spike*.html", "**/transcribe.worker-*.js", "**/ort*.mjs"],
+        navigateFallbackDenylist: [/^\/transcribe-spike/],
         runtimeCaching: [
           {
             urlPattern: ({ url }) =>
