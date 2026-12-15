@@ -2,13 +2,14 @@
  * Standard MIDI File (type 1) export of a transcription: a conductor track
  * with one tempo change per beat (so a DAW grid lands on every detected beat;
  * the rhythm analysis has already smoothed out the tracker's 20 ms steps),
- * time signatures, key signature and text markers, plus an optional chord
+ * time signatures, a key signature at the start and at every key change, and
+ * text markers, plus an optional chord
  * track. Bar 1 sits on the first downbeat; the time before it becomes a short
  * lead-in bar and a pickup bar, so audio and MIDI both start at zero.
  */
 import { CHORD_QUALITY_INTERVALS } from "../musicTheory";
 import type { BarChords } from "./barChords";
-import type { KeyCandidate } from "./key";
+import type { KeyCandidate, KeySection } from "./key";
 import type { RhythmAnalysis } from "./rhythm";
 
 export const MIDI_PPQ = 480;
@@ -72,7 +73,10 @@ function leadIn(seconds: number): { numerator: number; denominator: number; spq:
 export function buildTranscriptionMidi(options: {
   title: string;
   rhythm: RhythmAnalysis;
+  /** The song's key, used when there are no key sections */
   key?: KeyCandidate | null;
+  /** Key per stretch of bars: a key signature and marker at each one */
+  keySections?: KeySection[];
   bars?: BarChords[];
   includeChordTrack?: boolean;
 }): Uint8Array<ArrayBuffer> {
@@ -112,12 +116,18 @@ export function buildTranscriptionMidi(options: {
     conductor.push({ tick: beatTicks[i], order: 1, bytes: tempoEvent(spq) });
   }
 
-  if (options.key) {
-    const k = options.key;
-    const sf = k.accidentals & 0xff;
-    conductor.push({ tick: 0, order: 2, bytes: [0xff, 0x59, 0x02, sf, k.mode === "minor" ? 1 : 0] });
-    conductor.push({ tick: 0, order: 3, bytes: text(0x06, `Key: ${k.name}`) });
-  }
+  const keys: { fromBar: number; key: KeyCandidate }[] = options.keySections?.length
+    ? options.keySections
+    : options.key
+      ? [{ fromBar: 1, key: options.key }]
+      : [];
+  keys.forEach(({ fromBar, key }, i) => {
+    // The first key covers the lead-in and pickup too
+    const at = i === 0 ? 0 : (beatTicks[pickup + barBeatOffset(rhythm, fromBar)] ?? 0);
+    const sf = key.accidentals & 0xff;
+    conductor.push({ tick: at, order: 2, bytes: [0xff, 0x59, 0x02, sf, key.mode === "minor" ? 1 : 0] });
+    conductor.push({ tick: at, order: 3, bytes: text(0x06, `Key: ${key.name}`) });
+  });
 
   // Chord markers (on chord changes) and an optional held-note chord track
   let lastSymbol = "";

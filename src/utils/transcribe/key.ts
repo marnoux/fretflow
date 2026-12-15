@@ -1,7 +1,8 @@
 /**
  * Key estimate from chroma (Krumhansl–Kessler profiles) and from the chord
  * sequence (diatonic function weights), combined, with a tie-break for the
- * key whose tonic chord opens or closes the song.
+ * key whose tonic chord opens or closes the song. Key changes: the same
+ * scores bar by bar, followed through the song with a cost for each change.
  */
 import type { PitchClass } from "../../types/scalePlayer";
 import { FLAT_NAMES, SHARP_NAMES } from "../tunings";
@@ -95,41 +96,55 @@ function isTonicChord(c: ChordSpan, tonic: number, mode: KeyMode): boolean {
     : c.quality === "min" || c.quality === "min7";
 }
 
-export function estimateKey(
-  chromaProfile: number[],
-  chords: ChordSpan[],
-): KeyCandidate[] {
+/** How well a chord belongs in a key (0 = not at all, 1 = its tonic chord) */
+function chordWeight(c: ChordSpan, tonic: number, mode: KeyMode): number {
+  if (c.rootPc === null || !c.quality) return 0;
+  const functions = mode === "major" ? MAJOR_FUNCTIONS : MINOR_FUNCTIONS;
+  const interval = (c.rootPc - tonic + 12) % 12;
+  return c.quality === "power"
+    ? Math.max(functions[`${interval}:maj`] ?? 0, functions[`${interval}:min`] ?? 0)
+    : functions[`${interval}:${c.quality}`] ??
+        (c.quality === "maj" || c.quality === "min" ? 0 : 0.15);
+}
+
+interface KeyScore {
+  tonic: number;
+  mode: KeyMode;
+  chromaScore: number;
+  chordScore: number;
+}
+
+/** Chroma and chord-function scores of all 24 keys, in a fixed order */
+function keyScores(chromaProfile: number[], chords: ChordSpan[]): KeyScore[] {
   const chordTotal = chords.reduce((s, c) => s + (c.rootPc === null ? 0 : c.duration), 0) || 1;
-  const framing = chords.filter((c) => c.rootPc !== null && c.duration >= FRAME_CHORD_SECONDS);
-  const opening = framing[0];
-  const closing = framing.at(-1);
-  const candidates: KeyCandidate[] = [];
+  const out: KeyScore[] = [];
   for (let tonic = 0; tonic < 12; tonic++) {
     for (const mode of ["major", "minor"] as const) {
       const profile = mode === "major" ? KK_MAJOR : KK_MINOR;
       const rotated = profile.map((_, i) => profile[(i - tonic + 12) % 12]);
       const chromaScore = pearson(chromaProfile, rotated);
-      const functions = mode === "major" ? MAJOR_FUNCTIONS : MINOR_FUNCTIONS;
       let chordScore = 0;
-      for (const c of chords) {
-        if (c.rootPc === null || !c.quality) continue;
-        const interval = (c.rootPc - tonic + 12) % 12;
-        const weight =
-          c.quality === "power"
-            ? Math.max(
-                functions[`${interval}:maj`] ?? 0,
-                functions[`${interval}:min`] ?? 0,
-              )
-            : functions[`${interval}:${c.quality}`] ??
-              (c.quality === "maj" || c.quality === "min" ? 0 : 0.15);
-        chordScore += weight * c.duration;
-      }
-      chordScore /= chordTotal;
+      for (const c of chords) chordScore += chordWeight(c, tonic, mode) * c.duration;
+      out.push({ tonic, mode, chromaScore, chordScore: chordScore / chordTotal });
+    }
+  }
+  return out;
+}
+
+export function estimateKey(
+  chromaProfile: number[],
+  chords: ChordSpan[],
+): KeyCandidate[] {
+  const framing = chords.filter((c) => c.rootPc !== null && c.duration >= FRAME_CHORD_SECONDS);
+  const opening = framing[0];
+  const closing = framing.at(-1);
+  return keyScores(chromaProfile, chords)
+    .map(({ tonic, mode, chromaScore, chordScore }) => {
       const framingBonus =
         (opening && isTonicChord(opening, tonic, mode) ? OPENING_TONIC_BONUS : 0) +
         (closing && isTonicChord(closing, tonic, mode) ? CLOSING_TONIC_BONUS : 0);
       const pc = tonic as PitchClass;
-      candidates.push({
+      return {
         tonicPc: pc,
         mode,
         name: keyName(pc, mode),
@@ -138,8 +153,156 @@ export function estimateKey(
         chordScore,
         framingBonus,
         score: CHROMA_WEIGHT * chromaScore + (1 - CHROMA_WEIGHT) * chordScore + framingBonus,
-      });
+      };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+/** What one bar contributes to the key: its notes and its chords */
+export interface BarKeyEvidence {
+  bar: number;
+  /** Chroma summed over the bar (any scale) */
+  chroma: number[];
+  /** Chords in the bar, durations clipped to the bar */
+  chords: ChordSpan[];
+  /** Bar length in seconds */
+  duration: number;
+}
+
+export interface KeySection {
+  fromBar: number;
+  toBar: number;
+  key: KeyCandidate;
+  /**
+   * How far this key signature leads the next best over the section, per bar
+   * (score units; 0 when the song has one key)
+   */
+  margin: number;
+}
+
+/**
+ * Cost of a key change, in bars of evidence: a key has to fit clearly better
+ * for several bars before the song is said to change key. A borrowed chord or
+ * two (B♭ in C major) stays in the key; a chorus a semitone up changes it.
+ */
+export const KEY_CHANGE_PENALTY = 1.5;
+/** A chord at least this much at home in the old key can still belong to it */
+const PIVOT_WEIGHT = 0.5;
+
+/** Key signature of a key, as the pitch class of its major tonic (C major and A minor: 0) */
+export function keySignatureOf(tonicPc: number, mode: KeyMode): number {
+  return mode === "major" ? tonicPc : (tonicPc + 3) % 12;
+}
+
+/**
+ * Key sections: each bar scores every key signature (the better of its major
+ * and its relative minor key, so a verse in A minor and a chorus in C major
+ * are one key), and the best path through the song pays KEY_CHANGE_PENALTY
+ * for each change. Each section is then named major or minor from its own
+ * chords; a song with one section keeps the whole-song key.
+ */
+export function estimateKeySections(
+  bars: BarKeyEvidence[],
+  songKeys: KeyCandidate[],
+  penalty = KEY_CHANGE_PENALTY,
+): KeySection[] {
+  if (bars.length === 0 || songKeys.length === 0) return [];
+  // Per bar, per signature
+  const barScores = bars.map((bar) => {
+    const covered = bar.chords.reduce((s, c) => s + (c.rootPc === null ? 0 : c.duration), 0);
+    const coverage = bar.duration > 0 ? Math.min(1, covered / bar.duration) : 0;
+    const scores = new Float64Array(12).fill(-Infinity);
+    for (const k of keyScores(bar.chroma, bar.chords)) {
+      const value = coverage * (CHROMA_WEIGHT * k.chromaScore + (1 - CHROMA_WEIGHT) * k.chordScore);
+      const sig = keySignatureOf(k.tonic, k.mode);
+      scores[sig] = Math.max(scores[sig], value);
+    }
+    return scores;
+  });
+
+  // Best path (Viterbi); a change costs `penalty`, staying is free
+  const back: Int8Array[] = [];
+  let total = Float64Array.from(barScores[0]);
+  for (let b = 1; b < bars.length; b++) {
+    let bestPrev = 0;
+    for (let s = 1; s < 12; s++) if (total[s] > total[bestPrev]) bestPrev = s;
+    const from = new Int8Array(12);
+    const next = new Float64Array(12);
+    for (let s = 0; s < 12; s++) {
+      const stay = total[s];
+      const move = total[bestPrev] - penalty;
+      from[s] = move > stay ? bestPrev : s;
+      next[s] = Math.max(stay, move) + barScores[b][s];
+    }
+    back.push(from);
+    total = next;
+  }
+  let sig = 0;
+  for (let s = 1; s < 12; s++) if (total[s] > total[sig]) sig = s;
+  const path = new Array<number>(bars.length);
+  for (let b = bars.length - 1; b >= 0; b--) {
+    path[b] = sig;
+    if (b > 0) sig = back[b - 1][sig];
+  }
+
+  // Runs of one signature
+  const runs: { first: number; last: number; sig: number }[] = [];
+  path.forEach((s, b) => {
+    const run = runs.at(-1);
+    if (run && run.sig === s) run.last = b;
+    else runs.push({ first: b, last: b, sig: s });
+  });
+  if (runs.length === 1) {
+    return [{ fromBar: bars[0].bar, toBar: bars[bars.length - 1].bar, key: songKeys[0], margin: 0 }];
+  }
+
+  const nameRun = (first: number, last: number, sig: number): KeyCandidate => {
+    const chroma = new Array<number>(12).fill(0);
+    const chords: ChordSpan[] = [];
+    for (let b = first; b <= last; b++) {
+      bars[b].chroma.forEach((x, pc) => (chroma[pc] += x));
+      chords.push(...bars[b].chords);
+    }
+    const ranked = estimateKey(chroma, chords);
+    return ranked.find((k) => keySignatureOf(k.tonicPc, k.mode) === sig) ?? ranked[0];
+  };
+  let keys = runs.map((run) => nameRun(run.first, run.last, run.sig));
+
+  // A chord both keys share (the E before a move from A minor to A major)
+  // still belongs to the old key: the new key starts with a chord of its own,
+  // or with its tonic chord
+  for (let r = 1; r < runs.length; r++) {
+    const old = keys[r - 1];
+    const next = keys[r];
+    while (runs[r].first < runs[r].last) {
+      const chords = bars[runs[r].first].chords.filter((c) => c.rootPc !== null);
+      const shared =
+        chords.length > 0 &&
+        chords.every(
+          (c) =>
+            chordWeight(c, old.tonicPc, old.mode) >= PIVOT_WEIGHT &&
+            !isTonicChord(c, next.tonicPc, next.mode),
+        );
+      if (!shared) break;
+      runs[r - 1].last++;
+      runs[r].first++;
     }
   }
-  return candidates.sort((a, b) => b.score - a.score);
+  keys = runs.map((run) => nameRun(run.first, run.last, run.sig));
+
+  return runs.map((run, r) => {
+    // Lead over the best other signature across the whole section, per bar
+    const sums = new Float64Array(12);
+    for (let b = run.first; b <= run.last; b++) {
+      for (let s = 0; s < 12; s++) sums[s] += barScores[b][s];
+    }
+    let other = -Infinity;
+    for (let s = 0; s < 12; s++) if (s !== run.sig) other = Math.max(other, sums[s]);
+    return {
+      fromBar: bars[run.first].bar,
+      toBar: bars[run.last].bar,
+      key: keys[r],
+      margin: (sums[run.sig] - other) / (run.last - run.first + 1),
+    };
+  });
 }

@@ -79,7 +79,10 @@ def chord_pcs(name):
 
 
 def render(song):
-    """song: dict(name, sections=[{bpm, beats_per_bar, bars:[chord,...]}], style, key, lead_in, detune_cents)"""
+    """song: dict(name, sections=[{bpm, beats_per_bar, bars:[chord,...]}], style, key, keys, lead_in, detune_cents)
+
+    keys: [{fromBar, key}] when the key changes; defaults to one section in `key`.
+    """
     lead_in = song.get("lead_in", 0.5)
     detune = 2 ** (song.get("detune_cents", 0) / 1200)
     beats, downbeats, bars, tempo, meter = [], [], [], [], []
@@ -156,6 +159,7 @@ def render(song):
     mix /= np.max(np.abs(mix)) * 1.12
     return mix.astype(np.float32), {
         "name": song["name"], "sampleRate": SR, "duration": round(total, 3), "key": song["key"],
+        "keys": song.get("keys", [{"fromBar": 1, "key": song["key"]}]),
         "detuneCents": song.get("detune_cents", 0), "beats": beats, "downbeats": downbeats,
         "bars": bars, "tempo": tempo, "meter": meter,
     }
@@ -176,6 +180,26 @@ SONGS = [
     {"name": "metal-drop-a-160-A5", "style": "metal", "key": "A minor",
      "sections": [{"bpm": 160, "beats_per_bar": 4,
                    "bars": ["A:5", "A:5", "F:5", "G:5", "A:5", "Bb:5", "A:5", "G:5"] * 2}]},
+    # Key changes, and two songs that must keep one key
+    {"name": "key-up-semitone-C-Db", "style": "pop", "key": "C major",
+     "keys": [{"fromBar": 1, "key": "C major"}, {"fromBar": 17, "key": "Db major"}],
+     "sections": [{"bpm": 120, "beats_per_bar": 4,
+                   "bars": ["C:maj", "G:maj", "A:min", "F:maj"] * 4 + ["Db:maj", "Ab:maj", "Bb:min", "Gb:maj"] * 4}]},
+    {"name": "key-chorus-A-C-A", "style": "pop", "key": "A major",
+     "keys": [{"fromBar": 1, "key": "A major"}, {"fromBar": 9, "key": "C major"}, {"fromBar": 17, "key": "A major"}],
+     "sections": [{"bpm": 120, "beats_per_bar": 4,
+                   "bars": ["A:maj", "E:maj", "F#:min", "D:maj"] * 2 + ["C:maj", "G:maj", "A:min", "F:maj"] * 2
+                   + ["A:maj", "E:maj", "F#:min", "D:maj"] * 2}]},
+    {"name": "key-parallel-Am-A", "style": "pop", "key": "A minor",
+     "keys": [{"fromBar": 1, "key": "A minor"}, {"fromBar": 9, "key": "A major"}],
+     "sections": [{"bpm": 110, "beats_per_bar": 4,
+                   "bars": ["A:min", "G:maj", "F:maj", "E:maj"] * 2 + ["A:maj", "D:maj", "E:maj", "A:maj"] * 2}]},
+    {"name": "key-relative-Am-C-one-key", "style": "pop", "key": "A minor",
+     "sections": [{"bpm": 120, "beats_per_bar": 4,
+                   "bars": ["A:min", "F:maj", "C:maj", "G:maj"] * 4 + ["C:maj", "G:maj", "A:min", "F:maj"] * 4}]},
+    {"name": "key-borrowed-bVII-C-one-key", "style": "pop", "key": "C major",
+     "sections": [{"bpm": 120, "beats_per_bar": 4,
+                   "bars": ["C:maj", "G:maj", "A:min", "F:maj", "C:maj", "Bb:maj", "F:maj", "C:maj"] * 3}]},
 ]
 
 if __name__ == "__main__":

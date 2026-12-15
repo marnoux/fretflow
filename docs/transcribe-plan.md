@@ -276,6 +276,46 @@ beat model works in 30 s windows.
     gaps): it now shows 193 BPM there instead of hiding the problem in one
     "99.6 BPM" section.
 
+**Key changes** (pulled forward from Phase 3, because you asked about them):
+
+- **How it works:**
+  - Every bar scores each key signature on its chords and notes, using the
+    same scores as the whole-song key.
+  - The best path through the song pays a cost for each change, worth about
+    1½ bars of clear evidence. A key has to fit clearly better for several
+    bars before the song changes key. This is the same method that counts
+    the bars.
+  - The path follows key signatures, not keys. A verse in A minor and a
+    chorus in C major share a signature, so they are one key.
+  - Each section is then named major or minor from its own chords. A song
+    with one section keeps the whole-song key.
+  - A chord that fits both keys stays with the old key, unless it is the new
+    key's tonic chord. For example, the E before a move from A minor to A
+    major stays in A minor, and the change lands on the A chord.
+- **What you see:**
+  - A "key changes" chip and a key map with bars and key signatures.
+  - A banner in the chord chart at each change.
+  - Chords spelled with flats or sharps to suit each section's key.
+  - In the MIDI file, a key signature and a "Key:" marker at the first beat
+    of each section.
+- **Test songs.** Five new synthetic songs, plus the original six.
+  - **Changes found, with both beat models, at the exact bar:** C → D♭ up a
+    semitone at bar 17; a chorus in C between verses in A major (bars 9 and
+    17); A minor → A major at bar 9.
+  - **No change reported, as intended:** a song with borrowed B♭ chords in C
+    major; a song with an A minor verse and a C major chorus. The second one
+    is named C major, while the test answer says A minor. That is the
+    relative-key call, not a missed change.
+  - The original six songs still keep one key each.
+  - In the MIDI file, the key signatures land exactly on the bar starts.
+- **Limits, on idealized chords:**
+  - A move to a key one sharp or flat away (C → G) is subtle. Eight bars of
+    it go unreported. Sixteen bars are found, but can start a bar or two
+    early, because those bars fit both keys.
+  - All of this is clean synthetic audio. Real songs, with chord-recognition
+    mistakes and borrowed chords, will show whether the cost of a change is
+    right.
+
 Still to check on real phones: iPhone and Android timings with WebGPU and with
 CPU, memory, Spotify oEmbed, tab-audio capture on desktop, and the `.mid` in
 REAPER.

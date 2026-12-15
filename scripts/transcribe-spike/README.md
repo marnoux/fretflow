@@ -9,13 +9,13 @@ files in `public/models/`. The app doesn't need any of this to run. See
 
 | File | What it does |
 | --- | --- |
-| `make_test_songs.py` | Synthesises six ~35 s test songs, each with a ground-truth JSON: pop in 4/4, the same song tuned 30 ¢ flat, a waltz, a tempo change from 100 to 140 BPM, 5/4, and distorted Drop A power chords |
+| `make_test_songs.py` | Synthesises eleven test songs, each with a ground-truth JSON. Six ~35 s songs: pop in 4/4, the same song tuned 30 ¢ flat, a waltz, a tempo change from 100 to 140 BPM, 5/4, and distorted Drop A power chords. Five 37–67 s key songs: C → D♭, a chorus in C between verses in A, A minor → A major, and two that must keep one key (an A minor verse with a C major chorus, and borrowed B♭ chords in C) |
 | `export_beat_small.py` | Exports the Beat This! `small0` checkpoint to ONNX (`beat-this-small0.onnx`) and checks it against PyTorch |
 | `export_chords.py` | Exports lv-chordia's chord network to ONNX: seed 0 alone (`chords-s0.onnx`) and the 5-seed average (`chords-ens5.onnx`) |
 | `reference.py` | Runs the original Python models on every song and writes `NAME.reference.json` and `NAME.cqt.npy` |
 | `calibrate_cqt.py` | Fits the per-bin gains that make the TypeScript CQT match `librosa.hybrid_cqt` (`--write` stores them in `src/utils/transcribe/cqtCalibration.json`) |
 | `chords_onnx.py` | Checks that ONNX plus the upstream decoder reproduces `lv_chordia.chord_recognition`, tests the semitone-resolution tuning fix, and dumps the head probabilities |
-| `score_browser.py` | Scores the browser reports against the truth and against `reference.py` |
+| `score_browser.py` | Scores the browser reports against the truth (including key sections) and against `reference.py` where a reference exists |
 | `scoring.py` | Beat F-measure (±70 ms) and chord overlap scores |
 | `harness/` | Node and Playwright harnesses for the TypeScript code. `chord-webgpu.cjs` compares the chord network on WebGPU and on the CPU using Chromium's software GPU |
 

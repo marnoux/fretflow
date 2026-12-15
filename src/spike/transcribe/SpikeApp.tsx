@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { TranscriptionAnalysis, AnalysisStage } from "../../utils/transcribe/analysis";
 import { buildTranscriptionMidi } from "../../utils/transcribe/midiFile";
 import {
@@ -339,6 +339,8 @@ export function SpikeApp() {
   }, [playing]);
 
   const analysis = report?.analysis;
+  const openingKey = analysis?.keySections[0]?.key ?? analysis?.keys[0];
+  const keyChanges = analysis?.keySections.slice(1) ?? [];
   const currentBar = useMemo(
     () => (playing && analysis ? analysis.rhythm.bars.find((b) => position >= b.start && position < b.end)?.number : undefined),
     [playing, analysis, position],
@@ -360,6 +362,7 @@ export function SpikeApp() {
       `Chord check: ${analysis.chordModelCheck.windows} windows, ${analysis.chordModelCheck.fallbackWindows} rerun on CPU, ${analysis.chordModelCheck.badFrames} bad frames`,
       `Meter check: ${analysis.meterCheck ? `${analysis.meterCheck.beatsPerBar}/4 ${analysis.meterCheck.forced ? "(set)" : `(contrast ${analysis.meterCheck.contrast.toFixed(2)})`}, ${analysis.meterCheck.counted ? `bars counted, ${analysis.meterCheck.meterChanges} changes` : "tracker's bars"}, tracker regular ${analysis.meterCheck.regularity.toFixed(2)}, steady ${analysis.meterCheck.steadiness.toFixed(2)}` : "n/a"}`,
       `Key: ${analysis.keys.slice(0, 3).map((k) => `${k.name} (${k.score.toFixed(2)})`).join(", ")}`,
+      `Key sections: ${analysis.keySections.map((k) => `bars ${k.fromBar}-${k.toBar} ${k.key.name}${analysis.keySections.length > 1 ? ` (lead ${k.margin.toFixed(2)})` : ""}`).join("; ")}`,
       `Tuning: ${analysis.tuning.cents > 0 ? "+" : ""}${analysis.tuning.cents} cents (A = ${analysis.tuning.referenceHz} Hz)`,
       `Chords: ${analysis.bars.map((b) => `${b.bar}:${b.parts.map((p) => p.symbol).join("|")}`).join(" ")}`,
     ];
@@ -442,9 +445,14 @@ export function SpikeApp() {
             <div className="flex flex-wrap gap-2">
               <Chip tone="emerald">♩ {analysis.rhythm.mainBpm.toFixed(1)} BPM</Chip>
               <Chip tone="emerald">{analysis.rhythm.timeSignature}</Chip>
-              {analysis.keys[0] && (
+              {openingKey && (
                 <Chip tone="emerald">
-                  {analysis.keys[0].name} · {keySignatureText(analysis.keys[0].accidentals)}
+                  {openingKey.name} · {keySignatureText(openingKey.accidentals)}
+                </Chip>
+              )}
+              {keyChanges.length > 0 && (
+                <Chip tone="emerald">
+                  {keyChanges.length} key change{keyChanges.length > 1 ? "s" : ""}
                 </Chip>
               )}
               <Chip>
@@ -452,9 +460,22 @@ export function SpikeApp() {
                 {analysis.tuning.cents}¢ (A={analysis.tuning.referenceHz})
               </Chip>
             </div>
-            <p className="mt-3 text-sm text-zinc-400">
-              Also possible: {analysis.keys.slice(1, 3).map((k) => k.name).join(", ")}
-            </p>
+            {keyChanges.length > 0 ? (
+              <>
+                <h3 className="mt-4 text-sm font-medium text-zinc-300">Key map</h3>
+                <ul className="text-sm text-zinc-400">
+                  {analysis.keySections.map((k) => (
+                    <li key={k.fromBar}>
+                      Bars {k.fromBar}–{k.toBar}: {k.key.name} ({keySignatureText(k.key.accidentals)})
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="mt-3 text-sm text-zinc-400">
+                Also possible: {analysis.keys.slice(1, 3).map((k) => k.name).join(", ")}
+              </p>
+            )}
             <h3 className="mt-4 text-sm font-medium text-zinc-300">Tempo map</h3>
             <TempoChart analysis={analysis} />
             <p className="text-xs text-zinc-500">Green: tempo of each section. Grey: each bar.</p>
@@ -495,9 +516,15 @@ export function SpikeApp() {
               {analysis.bars.map((bar) => {
                 const info = analysis.rhythm.bars[bar.bar - 1];
                 const unsure = bar.parts.some((p) => p.confidence < 0.5);
+                const keyChange = keyChanges.find((k) => k.fromBar === bar.bar);
                 return (
+                  <Fragment key={bar.bar}>
+                  {keyChange && (
+                    <div className="col-span-4 mt-1 rounded-lg bg-emerald-500/15 px-2 py-1 text-sm font-medium text-emerald-300">
+                      Key change · bar {bar.bar}: {keyChange.key.name} ({keySignatureText(keyChange.key.accidentals)})
+                    </div>
+                  )}
                   <button
-                    key={bar.bar}
                     type="button"
                     onClick={() => startPlayback(info.start)}
                     className={`flex min-h-14 flex-col items-start rounded-lg border px-2 py-1 text-left ${
@@ -513,6 +540,7 @@ export function SpikeApp() {
                       {unsure && <span className="ml-1 text-amber-400">?</span>}
                     </span>
                   </button>
+                  </Fragment>
                 );
               })}
             </div>
@@ -550,6 +578,7 @@ export function SpikeApp() {
                       title: midiName,
                       rhythm: analysis.rhythm,
                       key: analysis.keys[0],
+                      keySections: analysis.keySections,
                       bars: analysis.bars,
                       includeChordTrack: true,
                     }),

@@ -24,7 +24,13 @@ import {
 } from "./chordDecoder";
 import { runChordModel, type ChordModelCheck, type ChordRunner } from "./chordModel";
 import { CQT_SAMPLE_RATE, computeCqt, estimateTuning } from "./cqt";
-import { estimateKey, type KeyCandidate } from "./key";
+import {
+  estimateKey,
+  estimateKeySections,
+  type BarKeyEvidence,
+  type KeyCandidate,
+  type KeySection,
+} from "./key";
 import {
   analyzeRhythm,
   checkMeter,
@@ -65,7 +71,10 @@ export interface TranscriptionAnalysis {
   /** Upstream default decode (changes anywhere), for comparison */
   chordSegmentsFree: ChordSegment[];
   bars: BarChords[];
+  /** Whole-song key, best first */
   keys: KeyCandidate[];
+  /** Key per stretch of bars; one section when the key doesn't change */
+  keySections: KeySection[];
   chromaProfile: number[];
   timingsMs: Partial<Record<AnalysisStage, number>>;
 }
@@ -147,7 +156,7 @@ export async function analyzeAudio(
     freeSegments: pathToSegments(decodeChordPath(observations, heads.frames)),
   }));
 
-  const { keys, chromaProfile } = await timed("key", () => {
+  const { keys, keySections, chromaProfile } = await timed("key", () => {
     const chroma = rangeChroma(cqt, 0, cqt.frames);
     const total = chroma.reduce((s, x) => s + x, 0) || 1;
     const profile = chroma.map((x) => x / total);
@@ -162,14 +171,36 @@ export async function analyzeAudio(
         );
         if ((thirdAmbiguity(posterior, p.rootPc) ?? 0) >= POWER_CHORD_AMBIGUITY) quality = "power";
       }
-      return { rootPc: p.rootPc, quality, duration: s.end - s.start };
+      return { start: s.start, end: s.end, rootPc: p.rootPc, quality, duration: s.end - s.start };
     });
-    return { keys: estimateKey(profile, spans).slice(0, 5), chromaProfile: profile };
+    const songKeys = estimateKey(profile, spans).slice(0, 5);
+    const barEvidence: BarKeyEvidence[] = rhythm.bars.map((bar) => ({
+      bar: bar.number,
+      chroma: rangeChroma(
+        cqt,
+        Math.round(bar.start / CHORD_HOP_SECONDS),
+        Math.round(bar.end / CHORD_HOP_SECONDS),
+      ),
+      chords: spans
+        .map((s) => ({ ...s, duration: Math.min(bar.end, s.end) - Math.max(bar.start, s.start) }))
+        .filter((s) => s.duration > 0),
+      duration: bar.end - bar.start,
+    }));
+    return {
+      keys: songKeys,
+      keySections: estimateKeySections(barEvidence, songKeys),
+      chromaProfile: profile,
+    };
   });
 
-  const preferFlats = (keys[0]?.accidentals ?? 0) < 0;
+  // Spell chords with flats in flat keys, section by section
+  const flatBars = new Set<number>();
+  for (const section of keySections) {
+    if (section.key.accidentals >= 0) continue;
+    for (let b = section.fromBar; b <= section.toBar; b++) flatBars.add(b);
+  }
   const bars = await timed("bars", () =>
-    barChords(rhythm.bars, segments, observations, preferFlats),
+    barChords(rhythm.bars, segments, observations, (bar) => flatBars.has(bar)),
   );
 
   return {
@@ -190,6 +221,7 @@ export async function analyzeAudio(
     chordSegmentsFree: freeSegments,
     bars,
     keys,
+    keySections,
     chromaProfile,
     timingsMs: timings,
   };

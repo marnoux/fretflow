@@ -97,9 +97,11 @@ export function barChords(
   bars: BarInfo[],
   segments: ChordSegment[],
   observations: Float32Array,
-  preferFlats: boolean,
+  /** Spell with flats: for the whole song, or bar by bar (key changes) */
+  flats: boolean | ((barNumber: number) => boolean),
 ): BarChords[] {
   return bars.map((bar) => {
+    const preferFlats = typeof flats === "function" ? flats(bar.number) : flats;
     const length = bar.end - bar.start;
     const overlaps = segments
       .map((s) => ({
