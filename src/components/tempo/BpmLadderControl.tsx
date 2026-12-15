@@ -5,6 +5,7 @@ import type {
   SpeedBurstConfig,
   SpeedBurstLiveStatus,
 } from "../../types/practice";
+import { usePractice } from "../../context/PracticeContext";
 
 interface BpmLadderControlProps {
   bpm: number;
@@ -39,6 +40,7 @@ export function BpmLadderControl({
   onUpdateBurstConfig,
   onToggleTempoPlay,
 }: BpmLadderControlProps) {
+  const { trackFeatureUse } = usePractice();
   const [celebrating, setCelebrating] = useState(false);
   const [activeTab, setActiveTab] = useState<"ladder" | "burst">("ladder");
 
@@ -92,6 +94,7 @@ export function BpmLadderControl({
             type="button"
             onClick={() => {
               setActiveTab("ladder");
+              trackFeatureUse("practice.bpm_ladder");
               if (burstConfig.enabled) {
                 onUpdateBurstConfig({ enabled: false });
               }
@@ -110,6 +113,7 @@ export function BpmLadderControl({
             type="button"
             onClick={() => {
               setActiveTab("burst");
+              trackFeatureUse("practice.speed_burst");
               if (!burstConfig.enabled) {
                 onUpdateBurstConfig({ enabled: true });
               }

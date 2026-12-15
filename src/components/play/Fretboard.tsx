@@ -19,7 +19,6 @@ import {
   type FretboardModel,
   type FretboardTransientState,
 } from "../../utils/fretboardModel";
-import type { ActiveRiffHighlight } from "../../utils/riffSequencerEngine";
 import type { HearingFretCell } from "../../hooks/useScalePlayerAudio";
 import { publishTapNote } from "../../utils/noteTimeline";
 import { FretboardBall2D } from "./FretboardBall2D";
@@ -38,7 +37,6 @@ export interface FretboardProps {
   hearingMidi: number | null;
   hearingCell?: HearingFretCell | null;
   flashedMidi: number | null;
-  activeRiffHighlight?: ActiveRiffHighlight | null;
   onToggleNeckLock: () => void;
   onPlayFretNote: (midi: number) => void;
 }
@@ -110,7 +108,6 @@ export function Fretboard(props: FretboardProps) {
     hearingMidi,
     hearingCell = null,
     flashedMidi,
-    activeRiffHighlight = null,
     onToggleNeckLock,
     onPlayFretNote,
   } = props;
@@ -143,7 +140,6 @@ export function Fretboard(props: FretboardProps) {
     hearingMidi,
     hearingCell,
     flashedMidi,
-    activeRiffHighlight,
     hoveredCell,
   };
 
@@ -335,8 +331,6 @@ export function Fretboard(props: FretboardProps) {
           const hl = getCellHighlight(model, tuning, cell, transient);
           const isGlowing = hl.isGlowing;
           const isOpenBarreString = cell.isDropBarreCell;
-          const isOpenRiffLead = hl.isRiffLead;
-          const isOpenRiffHarmony = hl.isRiffHarmony;
           const mirrorGlow = hl.mirrorGlow;
           const openColorTarget = cell.colorTarget;
           const isLinkedString = str.isLinkedString;
@@ -358,66 +352,42 @@ export function Fretboard(props: FretboardProps) {
                 aria-label={cell.ariaLabel}
                 title={cell.title}
                 style={
-                  isOpenRiffLead
+                  isGlowing
                     ? {
-                        borderColor: HIGHLIGHT_COLORS.riffLead.border,
-                        backgroundColor: HIGHLIGHT_COLORS.riffLead.fill,
+                        borderColor: "#ffffff",
+                        backgroundColor: "rgba(255, 255, 255, 0.24)",
                         borderWidth: 2.5,
                         color: "#ffffff",
                         opacity: 1,
                       }
-                    : isOpenRiffHarmony
+                    : style
                       ? {
-                          borderColor: HIGHLIGHT_COLORS.riffHarmony.border,
-                          backgroundColor: HIGHLIGHT_COLORS.riffHarmony.fill,
-                          borderWidth: 2.5,
-                          color: "#ffffff",
-                          opacity: 1,
+                          borderColor: style.borderColor,
+                          backgroundColor: style.backgroundColor,
+                          borderWidth: style.borderWidth,
+                          color: style.textColor,
+                          opacity: style.opacity,
                         }
-                      : isGlowing
-                        ? {
-                            borderColor: "#ffffff",
-                            backgroundColor: "rgba(255, 255, 255, 0.24)",
-                            borderWidth: 2.5,
-                            color: "#ffffff",
-                            opacity: 1,
-                          }
-                        : style
-                          ? {
-                              borderColor: style.borderColor,
-                              backgroundColor: style.backgroundColor,
-                              borderWidth: style.borderWidth,
-                              color: style.textColor,
-                              opacity: style.opacity,
-                            }
-                          : undefined
+                      : undefined
                 }
                 className={`inline-flex h-7 w-7 items-center justify-center text-[11px] font-bold transition-all touch-manipulation hover:scale-110 active:scale-95 ${
-                  style ||
-                  isGlowing ||
-                  isOpenBarreString ||
-                  isOpenRiffLead ||
-                  isOpenRiffHarmony
+                  style || isGlowing || isOpenBarreString
                     ? cell.shape === "square"
                       ? "rounded-[6px] border-solid"
                       : "rounded-full border-solid"
                     : "rounded-full text-zinc-500 hover:text-zinc-300"
                 } ${
-                  isOpenRiffLead
-                    ? "ring-2 ring-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.85)] scale-110"
-                    : isOpenRiffHarmony
-                      ? "ring-2 ring-fuchsia-300 shadow-[0_0_16px_rgba(232,121,249,0.85)] scale-110"
-                      : isGlowing
-                        ? "ring-2 ring-white shadow-[0_0_16px_rgba(255,255,255,0.9)] scale-110"
-                        : isOpenBarreString
-                          ? "ring-2 ring-amber-400/80 shadow-[0_0_14px_rgba(245,158,11,0.55)]"
-                          : mirrorGlow
-                            ? "ring-2 ring-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
-                            : openColorTarget
-                              ? "ring-2 ring-rose-400/70 shadow-[0_0_12px_rgba(251,113,133,0.45)]"
-                              : isLinkedString
-                                ? "ring-1 ring-amber-400/50"
-                                : ""
+                  isGlowing
+                    ? "ring-2 ring-white shadow-[0_0_16px_rgba(255,255,255,0.9)] scale-110"
+                    : isOpenBarreString
+                      ? "ring-2 ring-amber-400/80 shadow-[0_0_14px_rgba(245,158,11,0.55)]"
+                      : mirrorGlow
+                        ? "ring-2 ring-amber-400 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
+                        : openColorTarget
+                          ? "ring-2 ring-rose-400/70 shadow-[0_0_12px_rgba(251,113,133,0.45)]"
+                          : isLinkedString
+                            ? "ring-1 ring-amber-400/50"
+                            : ""
                 }`}
               >
                 {cell.label}
@@ -709,20 +679,12 @@ export function Fretboard(props: FretboardProps) {
                       const cell = cells[str.visualIdx][fret];
                       const midi = cell.midi;
                       const hl = getCellHighlight(model, tuning, cell, transient);
-                      const {
-                        isRiffLead,
-                        isRiffHarmony,
-                        isExactGlowing,
-                        isGlowing,
-                        mirrorGlow,
-                      } = hl;
+                      const { isExactGlowing, isGlowing, mirrorGlow } = hl;
                       const isInDropBarreCell = cell.isDropBarreCell;
 
-                      // Inlay Dot Overlay or live chromatic Riff / Barre highlight on out-of-scale frets
+                      // Inlay Dot Overlay or Drop Barre highlight on out-of-scale frets
                       if (!cell.inScale || !cell.style) {
                         const showInlaySkip = cell.showInlaySkip;
-                        const showChromaticNode =
-                          isRiffLead || isRiffHarmony || isInDropBarreCell;
                         return (
                           <button
                             key={`cell-${str.visualIdx}-${fret}`}
@@ -739,35 +701,17 @@ export function Fretboard(props: FretboardProps) {
                             aria-label={cell.ariaLabel}
                             className="group flex h-full w-full items-center justify-center focus:outline-none touch-manipulation"
                           >
-                            {showChromaticNode ? (
+                            {isInDropBarreCell ? (
                               <span
                                 style={{
                                   width: markerSizePx,
                                   height: markerSizePx,
-                                  borderColor: isRiffLead
-                                    ? HIGHLIGHT_COLORS.riffLead.border
-                                    : isRiffHarmony
-                                      ? HIGHLIGHT_COLORS.riffHarmony.border
-                                      : HIGHLIGHT_COLORS.barre.border,
-                                  backgroundColor: isRiffLead
-                                    ? HIGHLIGHT_COLORS.riffLead.fill
-                                    : isRiffHarmony
-                                      ? HIGHLIGHT_COLORS.riffHarmony.fill
-                                      : HIGHLIGHT_COLORS.barre.fill,
+                                  borderColor: HIGHLIGHT_COLORS.barre.border,
+                                  backgroundColor: HIGHLIGHT_COLORS.barre.fill,
                                   borderWidth: 2.5,
                                   color: "#ffffff",
                                 }}
-                                className={`inline-flex items-center justify-center border-solid text-[11px] font-bold leading-none transition-transform duration-150 ${
-                                  isInDropBarreCell
-                                    ? "rounded-[7px]"
-                                    : "rounded-full"
-                                } ${
-                                  isRiffLead
-                                    ? "ring-2 ring-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.85)] scale-110"
-                                    : isRiffHarmony
-                                      ? "ring-2 ring-fuchsia-300 shadow-[0_0_16px_rgba(232,121,249,0.85)] scale-110"
-                                      : "ring-1 ring-amber-400/70"
-                                }`}
+                                className="inline-flex items-center justify-center rounded-[7px] border-solid text-[11px] font-bold leading-none transition-transform duration-150 ring-1 ring-amber-400/70"
                               >
                                 {fret}
                               </span>
@@ -801,8 +745,6 @@ export function Fretboard(props: FretboardProps) {
                       const shapeClass =
                         cell.shape === "square" ? "rounded-[7px]" : "rounded-full";
                       const colorTarget = cell.colorTarget;
-                      const labelText =
-                        isRiffLead || isRiffHarmony ? String(fret) : cell.label;
 
                       return (
                         <button
@@ -825,60 +767,41 @@ export function Fretboard(props: FretboardProps) {
                             style={{
                               width: markerSizePx,
                               height: markerSizePx,
-                              borderColor: isRiffLead
-                                ? HIGHLIGHT_COLORS.riffLead.border
-                                : isRiffHarmony
-                                  ? HIGHLIGHT_COLORS.riffHarmony.border
-                                  : isGlowing
-                                    ? HIGHLIGHT_COLORS.glow.border
-                                    : mirrorGlow
-                                      ? HIGHLIGHT_COLORS.mirror.border
-                                      : markerStyle.borderColor,
-                              backgroundColor: isRiffLead
-                                ? HIGHLIGHT_COLORS.riffLead.fill
-                                : isRiffHarmony
-                                  ? HIGHLIGHT_COLORS.riffHarmony.fill
-                                  : isGlowing
-                                    ? HIGHLIGHT_COLORS.glow.fill
-                                    : mirrorGlow
-                                      ? HIGHLIGHT_COLORS.mirror.fill
-                                      : markerStyle.backgroundColor,
+                              borderColor: isGlowing
+                                ? HIGHLIGHT_COLORS.glow.border
+                                : mirrorGlow
+                                  ? HIGHLIGHT_COLORS.mirror.border
+                                  : markerStyle.borderColor,
+                              backgroundColor: isGlowing
+                                ? HIGHLIGHT_COLORS.glow.fill
+                                : mirrorGlow
+                                  ? HIGHLIGHT_COLORS.mirror.fill
+                                  : markerStyle.backgroundColor,
                               borderWidth:
-                                isRiffLead ||
-                                isRiffHarmony ||
-                                isGlowing ||
-                                mirrorGlow
+                                isGlowing || mirrorGlow
                                   ? 2.5
                                   : markerStyle.borderWidth,
-                              color:
-                                isRiffLead || isRiffHarmony || isGlowing
-                                  ? "#ffffff"
-                                  : mirrorGlow
-                                    ? HIGHLIGHT_COLORS.mirror.text
-                                    : markerStyle.textColor,
+                              color: isGlowing
+                                ? "#ffffff"
+                                : mirrorGlow
+                                  ? HIGHLIGHT_COLORS.mirror.text
+                                  : markerStyle.textColor,
                               opacity:
-                                isRiffLead ||
-                                isRiffHarmony ||
-                                isGlowing ||
-                                mirrorGlow
+                                isGlowing || mirrorGlow
                                   ? 1
                                   : markerStyle.opacity,
                             }}
                             className={`inline-flex items-center justify-center border-solid text-[11px] font-bold leading-none transition-transform duration-150 group-hover:scale-110 group-active:scale-95 ${shapeClass} ${
-                              isRiffLead
-                                ? "ring-2 ring-cyan-300 shadow-[0_0_16px_rgba(34,211,238,0.85)] scale-110"
-                                : isRiffHarmony
-                                  ? "ring-2 ring-fuchsia-300 shadow-[0_0_16px_rgba(232,121,249,0.85)] scale-110"
-                                  : isGlowing
-                                    ? "ring-2 ring-white/80 shadow-[0_0_16px_rgba(255,255,255,0.85)] scale-110"
-                                    : mirrorGlow
-                                      ? "ring-2 ring-amber-400/80 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
-                                      : colorTarget
-                                        ? "ring-2 ring-rose-400/70 shadow-[0_0_12px_rgba(251,113,133,0.45)]"
-                                        : ""
+                              isGlowing
+                                ? "ring-2 ring-white/80 shadow-[0_0_16px_rgba(255,255,255,0.85)] scale-110"
+                                : mirrorGlow
+                                  ? "ring-2 ring-amber-400/80 shadow-[0_0_14px_rgba(251,191,36,0.75)] scale-110"
+                                  : colorTarget
+                                    ? "ring-2 ring-rose-400/70 shadow-[0_0_12px_rgba(251,113,133,0.45)]"
+                                    : ""
                             }`}
                           >
-                            {labelText}
+                            {cell.label}
                           </span>
                         </button>
                       );

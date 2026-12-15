@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BookMarked, Loader2 } from "lucide-react";
 import { useAuth } from "./context/AuthContext";
 import { PracticeProvider, usePractice } from "./context/PracticeContext";
@@ -7,6 +7,13 @@ import { useVisualTimer } from "./hooks/useVisualTimer";
 import { useRiffRecorder } from "./hooks/useRiffRecorder";
 import { useWakeLock } from "./hooks/useWakeLock";
 import { usePwaInstall } from "./hooks/usePwaInstall";
+import {
+  signalPracticeActivity,
+  useActiveFeatureDwell,
+  usePracticeClock,
+} from "./hooks/useFeatureTracking";
+import type { FeatureId, FeatureWorkspace } from "./types/featureUsage";
+import { getLocalDateKey } from "./utils/featureUsage";
 import type {
   ClickMode,
   MobileTab,
@@ -72,6 +79,9 @@ function AuthenticatedApp() {
     dispatch,
     setScalePlayerState,
     addRiffClipWithBlob,
+    featureUsage,
+    trackFeatureUse,
+    resetFeatureUsage,
     activeProject,
     pinnedProjects,
     parkedProjects,
@@ -90,6 +100,9 @@ function AuthenticatedApp() {
   const [isTrainAudioActive, setIsTrainAudioActive] = useState(false);
   const [isQuickLogOpen, setIsQuickLogOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<
+    "preferences" | "usage"
+  >("preferences");
   const [quickLogDuration, setQuickLogDuration] = useState(0);
   const [quickLogSectionHint, setQuickLogSectionHint] = useState<
     string | undefined
@@ -411,13 +424,96 @@ function AuthenticatedApp() {
   const pwa = usePwaInstall();
 
   // Keep screen awake whenever practicing (timer, metronome, recording, scale player, or ear trainer active)
-  const { isLocked: isWakeLocked } = useWakeLock(
+  const isPracticeActivityActive =
     timer.isRunning ||
-      metronome.isPlaying ||
-      recorder.isRecording ||
-      isPlayAudioActive ||
-      isTrainAudioActive,
-  );
+    metronome.isPlaying ||
+    recorder.isRecording ||
+    isPlayAudioActive ||
+    isTrainAudioActive;
+
+  const { isLocked: isWakeLocked } = useWakeLock(isPracticeActivityActive);
+
+  // Single deduplicated wall-clock practice timer credited to the currently visible workspace
+  const activeWorkspace: FeatureWorkspace =
+    activeMobileTab === "play"
+      ? "play"
+      : activeMobileTab === "train"
+        ? "train"
+        : "practice";
+
+  const isPracticeRecording = usePracticeClock(activeWorkspace, {
+    isRunning: isPracticeActivityActive,
+    enabled: !isHydrating,
+    flushSignal: isSettingsOpen,
+  });
+
+  const todayPracticeSeconds =
+    featureUsage.dailyPractice?.[getLocalDateKey()]?.total ?? 0;
+
+  // Track active dwell time for running Practice engines (timer, circuits, metronome, speed-burst, recorder)
+  const activePracticeDwellFeatures = useMemo<FeatureId[]>(() => {
+    const ids: FeatureId[] = [];
+    if (timer.isRunning) {
+      ids.push("practice.timer");
+      if (timer.isPolishSprint) {
+        ids.push("practice.polish_sprint");
+      }
+    }
+    if (isCircuitActive) {
+      ids.push("practice.micro_sprints");
+    }
+    if (metronome.isPlaying) {
+      ids.push("practice.metronome");
+      if (metronome.burstConfig.enabled) {
+        ids.push("practice.speed_burst");
+      }
+    }
+    if (recorder.isRecording) {
+      ids.push("practice.riff_recorder");
+    }
+    return ids;
+  }, [
+    isCircuitActive,
+    metronome.burstConfig.enabled,
+    metronome.isPlaying,
+    recorder.isRecording,
+    timer.isPolishSprint,
+    timer.isRunning,
+  ]);
+
+  useActiveFeatureDwell(activePracticeDwellFeatures, {
+    active: activePracticeDwellFeatures.length > 0,
+    keepAlive: true,
+  });
+
+  const handleTrackedToggleMetronome = useCallback(() => {
+    if (!metronome.isPlaying) {
+      trackFeatureUse("practice.metronome");
+      if (metronome.burstConfig.enabled) {
+        trackFeatureUse("practice.speed_burst");
+      }
+    }
+    metronome.togglePlay();
+  }, [metronome, trackFeatureUse]);
+
+  const handleTrackedCleanRep = useCallback(() => {
+    trackFeatureUse("practice.bpm_ladder");
+    signalPracticeActivity("practice");
+    metronome.recordClean();
+  }, [metronome, trackFeatureUse]);
+
+  const handleTrackedMissRep = useCallback(() => {
+    trackFeatureUse("practice.bpm_ladder");
+    signalPracticeActivity("practice");
+    metronome.recordMiss();
+  }, [metronome, trackFeatureUse]);
+
+  const handleTrackedToggleRecord = useCallback(() => {
+    if (!recorder.isRecording) {
+      trackFeatureUse("practice.riff_recorder");
+    }
+    recorder.toggleRecording();
+  }, [recorder, trackFeatureUse]);
 
   /**
    * "Just Play 2 Minutes" zero-friction bypass:
@@ -426,6 +522,8 @@ function AuthenticatedApp() {
    * - Starts 2:00 visual countdown immediately and focuses workspace
    */
   const handleJustPlayTwoMinutes = useCallback(() => {
+    trackFeatureUse("practice.two_min_hero");
+    trackFeatureUse("practice.timer");
     metronome.unlockAudio();
 
     if (!state.activeProjectId && pinnedProjects.length > 0) {
@@ -444,10 +542,18 @@ function AuthenticatedApp() {
         block: "nearest",
       });
     });
-  }, [dispatch, metronome, pinnedProjects, state.activeProjectId, timer]);
+  }, [
+    dispatch,
+    metronome,
+    pinnedProjects,
+    state.activeProjectId,
+    timer,
+    trackFeatureUse,
+  ]);
 
   const handleSelectBucket = useCallback(
     (bucket: PracticeBucket, suggestedMinutes: number | null) => {
+      trackFeatureUse("practice.menu_buckets");
       dispatch({ type: "SET_ACTIVE_BUCKET", bucket });
       if (!timer.isRunning) {
         timer.selectPreset(suggestedMinutes, {
@@ -456,10 +562,12 @@ function AuthenticatedApp() {
         });
       }
     },
-    [dispatch, timer],
+    [dispatch, timer, trackFeatureUse],
   );
 
   const handleStartPolishSprint = useCallback(() => {
+    trackFeatureUse("practice.polish_sprint");
+    trackFeatureUse("practice.timer");
     metronome.unlockAudio();
     dispatch({ type: "SET_ACTIVE_BUCKET", bucket: "repertoire" });
     if (activeProject && !activeProject.isPolishFocus) {
@@ -471,9 +579,10 @@ function AuthenticatedApp() {
     timer.selectPreset(10, { autoStart: true, polish: true });
     setActiveMobileTab("practice");
     window.scrollTo({ top: 0, behavior: "smooth" });
-  }, [activeProject, dispatch, metronome, timer]);
+  }, [activeProject, dispatch, metronome, timer, trackFeatureUse]);
 
   const handleOpenQuickLog = useCallback(() => {
+    trackFeatureUse("practice.quick_log");
     setQuickLogDuration(Math.round(timer.elapsedSeconds));
     setQuickLogSectionHint(
       timer.isPolishSprint
@@ -481,12 +590,15 @@ function AuthenticatedApp() {
         : undefined,
     );
     setIsQuickLogOpen(true);
-  }, [timer.elapsedSeconds, timer.isPolishSprint]);
+  }, [timer.elapsedSeconds, timer.isPolishSprint, trackFeatureUse]);
 
   const handleTimerToggle = useCallback(() => {
+    if (!timer.isRunning) {
+      trackFeatureUse("practice.timer");
+    }
     metronome.unlockAudio();
     timer.toggle();
-  }, [metronome, timer]);
+  }, [metronome, timer, trackFeatureUse]);
 
   const handleHyperfocusSwitchProject = useCallback(() => {
     timer.dismissHyperfocusModal();
@@ -528,20 +640,20 @@ function AuthenticatedApp() {
 
       if (event.code === "Space") {
         event.preventDefault();
-        metronome.togglePlay();
+        handleTrackedToggleMetronome();
         return;
       }
 
       const key = event.key.toLowerCase();
       if (key === "c") {
         event.preventDefault();
-        metronome.recordClean();
+        handleTrackedCleanRep();
       } else if (key === "m") {
         event.preventDefault();
-        metronome.recordMiss();
+        handleTrackedMissRep();
       } else if (key === "r") {
         event.preventDefault();
-        recorder.toggleRecording();
+        handleTrackedToggleRecord();
       }
     };
 
@@ -549,10 +661,12 @@ function AuthenticatedApp() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     activeMobileTab,
+    handleTrackedCleanRep,
+    handleTrackedMissRep,
+    handleTrackedToggleMetronome,
+    handleTrackedToggleRecord,
     isQuickLogOpen,
     isSettingsOpen,
-    metronome,
-    recorder,
     timer.showHyperfocusModal,
   ]);
 
@@ -564,6 +678,7 @@ function AuthenticatedApp() {
       isPolishSprint={timer.isPolishSprint}
       onJustPlayTwoMinutes={handleJustPlayTwoMinutes}
       onOpenProjects={() => {
+        trackFeatureUse("practice.projects");
         setActiveMobileTab("projects");
         projectsAnchorRef.current?.scrollIntoView({
           behavior: "smooth",
@@ -596,9 +711,10 @@ function AuthenticatedApp() {
         hyperfocusCheckInMinutes={state.preferences.hyperfocusCheckInMinutes}
         onToggle={handleTimerToggle}
         onReset={timer.reset}
-        onSelectPreset={(minutes) =>
-          timer.selectPreset(minutes, { autoStart: false, polish: false })
-        }
+        onSelectPreset={(minutes) => {
+          trackFeatureUse("practice.timer");
+          timer.selectPreset(minutes, { autoStart: false, polish: false });
+        }}
         onOpenQuickLog={handleOpenQuickLog}
       />
 
@@ -608,7 +724,10 @@ function AuthenticatedApp() {
         activeBlockIndex={circuitBlockIndex}
         voiceCuesEnabled={circuitVoiceCues}
         onSelectCircuit={setSelectedCircuitId}
-        onStartCircuit={handleStartCircuit}
+        onStartCircuit={(circuitId) => {
+          trackFeatureUse("practice.micro_sprints");
+          handleStartCircuit(circuitId);
+        }}
         onSkipBlock={handleSkipCircuitBlock}
         onStopCircuit={handleStopCircuit}
         onToggleVoiceCues={() => setCircuitVoiceCues((v) => !v)}
@@ -628,12 +747,24 @@ function AuthenticatedApp() {
         burstStatus={metronome.burstStatus}
         onBpmChange={(nextBpm) => metronome.setBpm(nextBpm)}
         onTimeSignatureChange={metronome.setTimeSignature}
-        onModeChange={metronome.setMode}
-        onClickModeChange={metronome.setClickMode}
-        onGrooveStyleChange={metronome.setGrooveStyle}
-        onTogglePlay={metronome.togglePlay}
+        onModeChange={(mode) => {
+          trackFeatureUse("practice.metronome");
+          metronome.setMode(mode);
+        }}
+        onClickModeChange={(clickMode) => {
+          trackFeatureUse("practice.metronome");
+          metronome.setClickMode(clickMode);
+        }}
+        onGrooveStyleChange={(groove) => {
+          trackFeatureUse("practice.metronome");
+          metronome.setGrooveStyle(groove);
+        }}
+        onTogglePlay={handleTrackedToggleMetronome}
         onToggleMute={metronome.toggleMute}
-        onTapTempo={metronome.tapTempo}
+        onTapTempo={() => {
+          trackFeatureUse("practice.metronome");
+          metronome.tapTempo();
+        }}
       />
 
       <BpmLadderControl
@@ -646,17 +777,18 @@ function AuthenticatedApp() {
         isTempoPlaying={metronome.isPlaying}
         burstConfig={metronome.burstConfig}
         burstStatus={metronome.burstStatus}
-        onClean={metronome.recordClean}
-        onMiss={metronome.recordMiss}
+        onClean={handleTrackedCleanRep}
+        onMiss={handleTrackedMissRep}
         onResetSession={metronome.resetLadderSession}
         onUpdateBurstConfig={metronome.updateBurstConfig}
-        onToggleTempoPlay={metronome.togglePlay}
+        onToggleTempoPlay={handleTrackedToggleMetronome}
       />
     </div>
   );
 
   const handleSelectProject = useCallback(
     (projectId: string | null) => {
+      trackFeatureUse("practice.projects");
       dispatch({ type: "SET_ACTIVE_PROJECT", projectId });
       if (!metronome.isPlaying && projectId !== null) {
         const lastProjectLog = state.logs.find(
@@ -667,7 +799,7 @@ function AuthenticatedApp() {
         }
       }
     },
-    [dispatch, metronome, state.logs],
+    [dispatch, metronome, state.logs, trackFeatureUse],
   );
 
   const projectsAndPolishNode = (
@@ -677,13 +809,18 @@ function AuthenticatedApp() {
         parkedProjects={parkedProjects}
         activeProjectId={state.activeProjectId}
         onSelectProject={handleSelectProject}
-        onAddProject={(payload) => dispatch({ type: "ADD_PROJECT", payload })}
-        onUpdateProject={(payload) =>
-          dispatch({ type: "UPDATE_PROJECT", payload })
-        }
-        onTogglePin={(projectId) =>
-          dispatch({ type: "TOGGLE_PIN_PROJECT", projectId })
-        }
+        onAddProject={(payload) => {
+          trackFeatureUse("practice.projects");
+          dispatch({ type: "ADD_PROJECT", payload });
+        }}
+        onUpdateProject={(payload) => {
+          trackFeatureUse("practice.projects");
+          dispatch({ type: "UPDATE_PROJECT", payload });
+        }}
+        onTogglePin={(projectId) => {
+          trackFeatureUse("practice.projects");
+          dispatch({ type: "TOGGLE_PIN_PROJECT", projectId });
+        }}
         onDeleteProject={(projectId) =>
           dispatch({ type: "DELETE_PROJECT", projectId })
         }
@@ -711,7 +848,7 @@ function AuthenticatedApp() {
       storageMode={recorder.storageMode}
       clipUrls={recorder.clipUrls}
       sessionOnlyIds={recorder.sessionOnlyIds}
-      onToggleRecord={recorder.toggleRecording}
+      onToggleRecord={handleTrackedToggleRecord}
       onClearError={recorder.clearError}
       onDownloadClip={(clip) => void recorder.downloadClip(clip)}
       onDeleteClip={(clipId) => void recorder.removeClip(clipId)}
@@ -795,10 +932,19 @@ function AuthenticatedApp() {
         userEmail={user?.email ?? ""}
         userName={user?.name || ""}
         activeMobileTab={activeMobileTab}
+        todayPracticeSeconds={todayPracticeSeconds}
+        isPracticeRecording={isPracticeRecording}
         onSelectWorkspaceTab={setActiveMobileTab}
         onPromptInstall={() => void pwa.promptInstall()}
+        onOpenPracticeStats={() => {
+          setSettingsInitialTab("usage");
+          setIsSettingsOpen(true);
+        }}
         onOpenQuickLog={handleOpenQuickLog}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => {
+          setSettingsInitialTab("preferences");
+          setIsSettingsOpen(true);
+        }}
         onRefreshSync={() => void refreshFromServer()}
         topBanner={
           <InstallPromptBanner
@@ -890,10 +1036,10 @@ function AuthenticatedApp() {
                 repsRequired={state.preferences.bpmLadderRepsRequired}
                 isRecording={recorder.isRecording}
                 recordingSeconds={recorder.recordingSeconds}
-                onToggleTempo={metronome.togglePlay}
-                onClean={metronome.recordClean}
-                onMiss={metronome.recordMiss}
-                onToggleRecord={recorder.toggleRecording}
+                onToggleTempo={handleTrackedToggleMetronome}
+                onClean={handleTrackedCleanRep}
+                onMiss={handleTrackedMissRep}
+                onToggleRecord={handleTrackedToggleRecord}
               />
             )}
             <MobileTabNav
@@ -918,6 +1064,7 @@ function AuthenticatedApp() {
         logs={state.logs}
         onClose={() => setIsQuickLogOpen(false)}
         onSaveLog={(payload) => {
+          trackFeatureUse("practice.quick_log");
           dispatch({ type: "ADD_LOG", payload });
           metronome.resetLadderSession();
         }}
@@ -937,7 +1084,9 @@ function AuthenticatedApp() {
 
       <SettingsModal
         isOpen={isSettingsOpen}
+        initialTab={settingsInitialTab}
         preferences={state.preferences}
+        featureUsage={featureUsage}
         canPromptInstall={pwa.canPromptInstall}
         showIosTip={pwa.showIosTip}
         isStandalone={pwa.isStandalone}
@@ -948,6 +1097,7 @@ function AuthenticatedApp() {
         onUpdatePreferences={(payload) =>
           dispatch({ type: "UPDATE_PREFERENCES", payload })
         }
+        onResetFeatureUsage={resetFeatureUsage}
         onExportJson={exportStateJson}
         onImportJson={importStateJson}
         onPromptInstall={() => void pwa.promptInstall()}

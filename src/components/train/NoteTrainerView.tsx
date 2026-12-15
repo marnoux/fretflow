@@ -42,6 +42,11 @@ import type {
 } from "../../types/noteTrainer";
 import { usePractice } from "../../context/PracticeContext";
 import {
+  signalPracticeActivity,
+  useActiveFeatureDwell,
+} from "../../hooks/useFeatureTracking";
+import type { FeatureId } from "../../types/featureUsage";
+import {
   TUNING_PRESETS,
   getTuningPresetById,
   midiToNoteName,
@@ -114,6 +119,7 @@ export function NoteTrainerView({
     setEarTrainerState,
     scalePlayerState,
     setScalePlayerState,
+    trackFeatureUse,
   } = usePractice();
 
   const noteState: NoteTrainerPersistedState = useMemo(
@@ -383,6 +389,17 @@ export function NoteTrainerView({
       isActive && (isPlaying || pitch.isListening || huntAudioActive),
     );
   }, [isActive, isPlaying, pitch.isListening, huntAudioActive, onAudioActiveChange]);
+
+  const activeNoteFeature: FeatureId =
+    subView === "hunt"
+      ? "train.note_hunt"
+      : subView === "mastery"
+        ? "train.note_mastery"
+        : "train.note_drill";
+  useActiveFeatureDwell([activeNoteFeature], {
+    active: isActive,
+    keepAlive: isPlaying || pitch.isListening || huntAudioActive,
+  });
 
   // Stop audio & mic cleanly when leaving the view or switching to Mastery tab
   const stopMetronome = useCallback(() => {
@@ -693,6 +710,7 @@ export function NoteTrainerView({
   // --- Record Hit / Miss & Auto-Advance ---
   const recordAttempt = useCallback(
     (prompt: NotePromptItem, isCorrect: boolean, responseMs?: number) => {
+      signalPracticeActivity("train");
       if (sessionStartedAt === null) {
         setSessionStartedAt(Date.now());
       }
@@ -1295,7 +1313,10 @@ export function NoteTrainerView({
             <button
               id="note-trainer-subtab-drill"
               type="button"
-              onClick={() => setSubView("drill")}
+              onClick={() => {
+                setSubView("drill");
+                trackFeatureUse("train.note_drill");
+              }}
               className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors touch-manipulation ${
                 subView === "drill"
                   ? "bg-zinc-800 text-zinc-100 shadow-sm"
@@ -1308,7 +1329,10 @@ export function NoteTrainerView({
             <button
               id="note-trainer-subtab-hunt"
               type="button"
-              onClick={() => setSubView("hunt")}
+              onClick={() => {
+                setSubView("hunt");
+                trackFeatureUse("train.note_hunt");
+              }}
               className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors touch-manipulation ${
                 subView === "hunt"
                   ? "bg-amber-400/20 text-amber-200 shadow-sm"
@@ -1321,7 +1345,10 @@ export function NoteTrainerView({
             <button
               id="note-trainer-subtab-mastery"
               type="button"
-              onClick={() => setSubView("mastery")}
+              onClick={() => {
+                setSubView("mastery");
+                trackFeatureUse("train.note_mastery");
+              }}
               className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-medium transition-colors touch-manipulation ${
                 subView === "mastery"
                   ? "bg-zinc-800 text-zinc-100 shadow-sm"

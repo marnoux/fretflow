@@ -277,13 +277,6 @@ export function ExerciseSessionView({
     [],
   );
 
-  // Report audio activity to App for Wake Lock
-  useEffect(() => {
-    onAudioRunningChange(
-      isActive && (settings.droneEnabled || isPocketRunning),
-    );
-  }, [isActive, isPocketRunning, onAudioRunningChange, settings.droneEnabled]);
-
   const effectiveTargetCount =
     mode === "freeplay" || mode === "pocket" ? 0 : settings.questionCount;
 
@@ -787,6 +780,20 @@ export function ExerciseSessionView({
     targetDegree: mode === "voice" ? voiceTarget : null,
     tuning: settings.tuning,
   });
+
+  // Report active audio/mic/pocket activity to App for Wake Lock & Practice Time
+  useEffect(() => {
+    onAudioRunningChange(
+      isActive &&
+        (settings.droneEnabled || isPocketRunning || voice.isListening),
+    );
+  }, [
+    isActive,
+    isPocketRunning,
+    onAudioRunningChange,
+    settings.droneEnabled,
+    voice.isListening,
+  ]);
 
   // Stop mic when leaving voice mode or Train view
   useEffect(() => {

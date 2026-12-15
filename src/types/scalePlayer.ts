@@ -208,37 +208,6 @@ export interface ProgressionPreset {
   recommendedScaleId?: string;
 }
 
-export type RiffStepKind = "chug" | "note" | "rest";
-export type RiffStringRole = "low" | "mid";
-export type RiffSubdivision = "8th" | "16th";
-export type RiffHarmonyDirection = "above" | "below";
-
-export interface RiffStep {
-  kind: RiffStepKind;
-  /** Fret 0..12 on the pedal/melody root string (7th low A or 5th mid A in Drop A) */
-  fret: number;
-  /** "low" = lowest drop string (7th str A1), "mid" = octave-up mirror string (5th str A2) */
-  stringRole: RiffStringRole;
-  /** Palm-muted chug vs open ringing note */
-  palmMute: boolean;
-}
-
-export interface RiffPattern {
-  id: string;
-  name: string;
-  subdivision: RiffSubdivision;
-  steps: RiffStep[];
-}
-
-export interface RiffLabState {
-  subdivision: RiffSubdivision;
-  harmonizerEnabled: boolean;
-  harmonyDirection: RiffHarmonyDirection;
-  withDrums: boolean;
-  steps: RiffStep[];
-  savedRiffs: RiffPattern[];
-}
-
 export interface CustomProgressionStep {
   id: string;
   /** Total beats this step occupies */
@@ -347,6 +316,5 @@ export interface ScalePlayerPersistedState {
   tuning: TuningConfig;
   mixer: MixerState;
   display: FretboardDisplaySettings;
-  riffLab: RiffLabState;
   hasDismissedStartTip: boolean;
 }

@@ -25,10 +25,6 @@ import {
 } from "../types/scalePlayer";
 import { PLAY_TIME_SIGNATURES, SCALE_BY_ID } from "./musicTheory";
 import { createDefaultTuningConfig } from "./tunings";
-import {
-  createDefaultRiffLabState,
-  sanitizeRiffLabState,
-} from "./riffSequencerEngine";
 
 export const SCALE_PLAYER_STORAGE_KEY = "fretflow_scale_player_v1" as const;
 export const SCALE_PLAYER_SCHEMA_VERSION = 3 as const;
@@ -100,7 +96,6 @@ export function createDefaultScalePlayerState(): ScalePlayerPersistedState {
       degreeReference: "scale",
       visibleDegrees: null,
     },
-    riffLab: createDefaultRiffLabState(),
     hasDismissedStartTip: false,
   };
 }
@@ -459,7 +454,6 @@ export function sanitizeScalePlayerState(
       degreeReference,
       visibleDegrees,
     },
-    riffLab: sanitizeRiffLabState(obj.riffLab),
     hasDismissedStartTip: Boolean(obj.hasDismissedStartTip),
   };
 }

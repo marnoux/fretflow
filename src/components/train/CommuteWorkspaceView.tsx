@@ -8,6 +8,8 @@ import {
   WifiOff,
 } from "lucide-react";
 import { usePractice } from "../../context/PracticeContext";
+import { useActiveFeatureDwell } from "../../hooks/useFeatureTracking";
+import type { FeatureId } from "../../types/featureUsage";
 import { createDefaultCommuteState } from "../../utils/earTrainerDefaults";
 import { ActiveIntervalHunter } from "./ActiveIntervalHunter";
 import { ClosedEyeVizGuide } from "./ClosedEyeVizGuide";
@@ -15,6 +17,13 @@ import { RhythmTapPad } from "./RhythmTapPad";
 import { FingerShapeTapper } from "./FingerShapeTapper";
 
 export type CommuteToolId = "hunter" | "viz" | "rhythm" | "fingers";
+
+const COMMUTE_FEATURE: Record<CommuteToolId, FeatureId> = {
+  hunter: "train.commute_hunter",
+  viz: "train.commute_viz",
+  rhythm: "train.commute_rhythm",
+  fingers: "train.commute_fingers",
+};
 
 interface CommuteWorkspaceViewProps {
   isActive: boolean;
@@ -76,10 +85,15 @@ export function CommuteWorkspaceView({
   onAudioActiveChange,
   onLogTrainingSession,
 }: CommuteWorkspaceViewProps) {
-  const { earTrainerState, setEarTrainerState } = usePractice();
+  const { earTrainerState, setEarTrainerState, trackFeatureUse } = usePractice();
   const [activeTool, setActiveTool] = useState<CommuteToolId>("hunter");
   const [vizAudioActive, setVizAudioActive] = useState(false);
   const [rhythmAudioActive, setRhythmAudioActive] = useState(false);
+
+  useActiveFeatureDwell([COMMUTE_FEATURE[activeTool]], {
+    active: isActive,
+    keepAlive: vizAudioActive || rhythmAudioActive,
+  });
 
   const commuteStats = earTrainerState.commute ?? createDefaultCommuteState();
 
@@ -210,7 +224,10 @@ export function CommuteWorkspaceView({
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setActiveTool(tool.id)}
+              onClick={() => {
+                setActiveTool(tool.id);
+                trackFeatureUse(COMMUTE_FEATURE[tool.id]);
+              }}
               className={`flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition-all touch-manipulation ${
                 active
                   ? tool.activeClass

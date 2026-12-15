@@ -9,6 +9,7 @@ import {
   Volume2,
 } from "lucide-react";
 import type { PracticeGrooveStyle } from "../../types/practice";
+import { usePractice } from "../../context/PracticeContext";
 import { createAudioContext } from "../../utils/audioSynth";
 import { unlockAudioContext } from "../../utils/iosAudioSession";
 import { triggerHighGainNote } from "../../utils/metalAudioDsp";
@@ -41,6 +42,7 @@ export function MetalDrillDeck({
   onLoadWarmupTempo,
   onExecuteConstraint,
 }: MetalDrillDeckProps) {
+  const { trackFeatureUse } = usePractice();
   const [tab, setTab] = useState<"warmups" | "constraints">("warmups");
   const [selectedWarmupId, setSelectedWarmupId] = useState<string>(
     REAL_RIFF_WARMUPS[0].id,
@@ -87,6 +89,7 @@ export function MetalDrillDeck({
         return;
       }
 
+      trackFeatureUse("practice.metal_warmups");
       stopDemo();
       if (!audioCtxRef.current) {
         audioCtxRef.current = createAudioContext();
@@ -133,7 +136,7 @@ export function MetalDrillDeck({
         }
       }, totalMs);
     },
-    [masterVolume, playingWarmupId, stopDemo],
+    [masterVolume, playingWarmupId, stopDemo, trackFeatureUse],
   );
 
   const selectedWarmup =
@@ -160,7 +163,10 @@ export function MetalDrillDeck({
           <button
             id="btn-drill-tab-warmups"
             type="button"
-            onClick={() => setTab("warmups")}
+            onClick={() => {
+              setTab("warmups");
+              trackFeatureUse("practice.metal_warmups");
+            }}
             aria-pressed={tab === "warmups"}
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
               tab === "warmups"
@@ -174,7 +180,10 @@ export function MetalDrillDeck({
           <button
             id="btn-drill-tab-constraints"
             type="button"
-            onClick={() => setTab("constraints")}
+            onClick={() => {
+              setTab("constraints");
+              trackFeatureUse("practice.metal_constraints");
+            }}
             aria-pressed={tab === "constraints"}
             className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors ${
               tab === "constraints"
@@ -201,6 +210,7 @@ export function MetalDrillDeck({
                   onClick={() => {
                     stopDemo();
                     setSelectedWarmupId(w.id);
+                    trackFeatureUse("practice.metal_warmups");
                   }}
                   aria-pressed={active}
                   className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors touch-manipulation ${
@@ -272,13 +282,14 @@ export function MetalDrillDeck({
                 <button
                   id="btn-load-warmup-tempo"
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    trackFeatureUse("practice.metal_warmups");
                     onLoadWarmupTempo({
                       bpm: selectedWarmup.defaultBpm,
                       groove: selectedWarmup.groove,
                       title: selectedWarmup.title,
-                    })
-                  }
+                    });
+                  }}
                   className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-400 px-3 text-xs font-bold text-zinc-950 hover:bg-amber-300 active:scale-[0.98] transition-all touch-manipulation"
                 >
                   <Sliders className="h-3.5 w-3.5" aria-hidden="true" />
@@ -313,9 +324,10 @@ export function MetalDrillDeck({
               <button
                 id="btn-roll-constraint"
                 type="button"
-                onClick={() =>
-                  setActiveConstraint((prev) => pickRandomConstraint(prev.id))
-                }
+                onClick={() => {
+                  trackFeatureUse("practice.metal_constraints");
+                  setActiveConstraint((prev) => pickRandomConstraint(prev.id));
+                }}
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 text-xs font-semibold text-zinc-200 hover:bg-zinc-800 active:scale-95 transition-all touch-manipulation"
               >
                 <Dices className="h-3.5 w-3.5 text-teal-300" aria-hidden="true" />
@@ -325,9 +337,10 @@ export function MetalDrillDeck({
               <button
                 id="btn-run-constraint"
                 type="button"
-                onClick={() =>
-                  onExecuteConstraint(activeConstraint, activeConstraint.action)
-                }
+                onClick={() => {
+                  trackFeatureUse("practice.metal_constraints");
+                  onExecuteConstraint(activeConstraint, activeConstraint.action);
+                }}
                 className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-teal-400 px-3.5 text-xs font-bold text-zinc-950 hover:bg-teal-300 active:scale-[0.98] transition-all touch-manipulation"
               >
                 {activeConstraint.action.type === "load-groove" ? (

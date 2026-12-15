@@ -45,7 +45,6 @@ import {
   type OctavePathSegment,
   type ScaleColorTarget,
 } from "./dropAMetalTheory";
-import type { ActiveRiffHighlight } from "./riffSequencerEngine";
 import {
   midiToNoteName,
   midiToNoteWithOctave,
@@ -173,16 +172,6 @@ export const DEGREE_COLORS: Record<
 
 /** Colours for transient highlight states, shared by the 2D and 3D boards. */
 export const HIGHLIGHT_COLORS = {
-  riffLead: {
-    border: "#22d3ee",
-    fill: "rgba(34, 211, 238, 0.34)",
-    text: "#ffffff",
-  },
-  riffHarmony: {
-    border: "#e879f9",
-    fill: "rgba(232, 121, 249, 0.34)",
-    text: "#ffffff",
-  },
   glow: { border: "#ffffff", fill: "rgba(255,255,255,0.22)", text: "#ffffff" },
   mirror: {
     border: "#fbbf24",
@@ -1359,13 +1348,10 @@ export interface FretboardTransientState {
   hearingMidi: number | null;
   hearingCell: (FretCellRef & { midi: number }) | null;
   flashedMidi: number | null;
-  activeRiffHighlight: ActiveRiffHighlight | null;
   hoveredCell: FretCellRef | null;
 }
 
 export interface CellHighlight {
-  isRiffLead: boolean;
-  isRiffHarmony: boolean;
   /** Exactly this cell/pitch is sounding */
   isExactGlowing: boolean;
   /** Exact glow, or (fretted cells only) same pitch class near the position box during "Hear the scale" */
@@ -1416,8 +1402,7 @@ export function getCellHighlight(
   cell: FretCellModel,
   transient: FretboardTransientState,
 ): CellHighlight {
-  const { hearingCell, hearingMidi, flashedMidi, activeRiffHighlight } =
-    transient;
+  const { hearingCell, hearingMidi, flashedMidi } = transient;
   const isCellGlowing =
     hearingCell !== null &&
     hearingCell.stringIndex === cell.stringIndex &&
@@ -1433,16 +1418,6 @@ export function getCellHighlight(
     cell.fret <= model.positionBoxStart + 6;
 
   return {
-    isRiffLead: Boolean(
-      activeRiffHighlight?.lead &&
-        activeRiffHighlight.lead.stringIndex === cell.stringIndex &&
-        activeRiffHighlight.lead.fret === cell.fret,
-    ),
-    isRiffHarmony: Boolean(
-      activeRiffHighlight?.harmony &&
-        activeRiffHighlight.harmony.stringIndex === cell.stringIndex &&
-        activeRiffHighlight.harmony.fret === cell.fret,
-    ),
     isExactGlowing,
     isGlowing: isExactGlowing || isHearingPcGlow,
     mirrorGlow: isMirroredTwin(

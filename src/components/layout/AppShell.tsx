@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import {
   BookMarked,
+  Clock,
   Cloud,
   CloudAlert,
   CloudOff,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import type { MobileTab } from "../../types/practice";
 import type { SyncStatus } from "../../context/PracticeContext";
+import { formatCompactHeaderTime } from "../../utils/featureUsage";
 
 interface AppShellProps {
   isOnline: boolean;
@@ -26,8 +28,11 @@ interface AppShellProps {
   userEmail: string;
   userName: string;
   activeMobileTab: MobileTab;
+  todayPracticeSeconds: number;
+  isPracticeRecording: boolean;
   onSelectWorkspaceTab: (tab: MobileTab) => void;
   onPromptInstall: () => void;
+  onOpenPracticeStats: () => void;
   onOpenQuickLog: () => void;
   onOpenSettings: () => void;
   onRefreshSync: () => void;
@@ -60,8 +65,11 @@ export function AppShell({
   userEmail,
   userName,
   activeMobileTab,
+  todayPracticeSeconds,
+  isPracticeRecording,
   onSelectWorkspaceTab,
   onPromptInstall,
+  onOpenPracticeStats,
   onOpenQuickLog,
   onOpenSettings,
   onRefreshSync,
@@ -79,6 +87,7 @@ export function AppShell({
   const isPlayView = activeMobileTab === "play";
   const isTrainView = activeMobileTab === "train";
   const isPracticeView = !isPlayView && !isTrainView;
+  const compactTodayTime = formatCompactHeaderTime(todayPracticeSeconds);
 
   return (
     <div className="min-h-dvh bg-zinc-950 text-zinc-100 overscroll-y-none flex flex-col">
@@ -234,6 +243,43 @@ export function AppShell({
                 Install App
               </button>
             )}
+
+            <button
+              id="btn-header-practice-time"
+              type="button"
+              onClick={onOpenPracticeStats}
+              title={
+                isPracticeRecording
+                  ? "Actively logging practice time — click for breakdown & feature audit"
+                  : "Practice time logged today (paused while idle) — click for breakdown & feature audit"
+              }
+              aria-label={`Practice time today: ${compactTodayTime}${isPracticeRecording ? ", actively logging" : ", paused"}. Open practice time and feature usage breakdown.`}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 text-xs font-medium transition-colors touch-manipulation ${
+                isPracticeRecording
+                  ? "border-teal-400/40 bg-teal-500/10 text-teal-100 hover:border-teal-300/60"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-teal-400/40 hover:text-teal-200"
+              }`}
+            >
+              {isPracticeRecording ? (
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full bg-teal-400 animate-pulse"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Clock
+                  className="h-3.5 w-3.5 shrink-0 text-zinc-400"
+                  aria-hidden="true"
+                />
+              )}
+              <span
+                className={`hidden sm:inline ${
+                  isPracticeRecording ? "text-teal-300/90" : "text-zinc-400"
+                }`}
+              >
+                Today
+              </span>
+              <span className="font-mono tabular-nums">{compactTodayTime}</span>
+            </button>
 
             <button
               id="btn-header-quick-log"

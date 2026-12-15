@@ -26,6 +26,11 @@ import { createEmptyModeBucket } from "../../utils/earTrainerDefaults";
 import { findPresetById, PATH_PRESETS } from "../../utils/earTrainerPresets";
 import { EarTrainerAudioEngine } from "../../utils/earTrainerAudio";
 import { usePractice } from "../../context/PracticeContext";
+import {
+  signalPracticeActivity,
+  useActiveFeatureDwell,
+} from "../../hooks/useFeatureTracking";
+import type { FeatureId } from "../../types/featureUsage";
 import { ExerciseSessionView } from "./ExerciseSessionView";
 import { OpenADroneSandbox } from "./OpenADroneSandbox";
 import { PresetPickerModal } from "./PresetPickerModal";
@@ -36,6 +41,15 @@ import {
 import { TrainGuideView } from "./TrainGuideView";
 import { TrainStatsView } from "./TrainStatsView";
 import { FlameBadge } from "./FlameBadge";
+
+const EAR_MODE_FEATURE: Record<EarTrainerMode, FeatureId> = {
+  degrees: "train.ear_degrees",
+  melodies: "train.ear_melodies",
+  voice: "train.ear_voice",
+  pocket: "train.ear_pocket",
+  freeplay: "train.ear_freeplay",
+  "metal-sandbox": "train.ear_metal_sandbox",
+};
 
 interface EarTrainerViewProps {
   isActive: boolean;
@@ -128,8 +142,11 @@ export function EarTrainerView({
   onAudioActiveChange,
   onLogEarTrainingSession,
 }: EarTrainerViewProps) {
-  const { earTrainerState: state, setEarTrainerState: setState } =
-    usePractice();
+  const {
+    earTrainerState: state,
+    setEarTrainerState: setState,
+    trackFeatureUse,
+  } = usePractice();
 
   // Persistent single audio engine for the Train workspace
   const engineRef = useRef<EarTrainerAudioEngine | null>(null);
@@ -162,6 +179,11 @@ export function EarTrainerView({
   const [activeMode, setActiveMode] = useState<EarTrainerMode | null>(null);
   const [isPresetModalOpen, setIsPresetModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+
+  useActiveFeatureDwell(
+    activeMode ? [EAR_MODE_FEATURE[activeMode]] : [],
+    { active: isActive && activeMode !== null, keepAlive: activeMode !== null },
+  );
 
   // Stop all audio cleanly if the user navigates away from the Train workspace tab
   useEffect(() => {
@@ -267,6 +289,7 @@ export function EarTrainerView({
       semitone: ScaleDegreeSemitone,
       isCorrect: boolean,
     ) => {
+      signalPracticeActivity("train");
       setState((prev) => {
         const bucket = prev.statsByMode[mode];
         const prevDeg = bucket.byDegree[semitone];
@@ -578,6 +601,7 @@ export function EarTrainerView({
                   type="button"
                   onClick={() => {
                     audioEngine.unlock();
+                    trackFeatureUse(EAR_MODE_FEATURE[card.id]);
                     setActiveMode(card.id);
                   }}
                   className={`group flex w-full items-center justify-between gap-3.5 rounded-2xl border border-zinc-800/90 bg-zinc-900/75 px-4 py-3.5 text-left backdrop-blur-md transition-all hover:bg-zinc-900 active:scale-[0.99] touch-manipulation ${card.accentBorder}`}

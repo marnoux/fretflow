@@ -33,7 +33,6 @@ export default function Fretboard3D(props: Fretboard3DProps) {
     hearingMidi,
     hearingCell = null,
     flashedMidi,
-    activeRiffHighlight = null,
     tiltDeg,
     onToggleNeckLock,
     onPlayFretNote,
@@ -103,10 +102,9 @@ export default function Fretboard3D(props: Fretboard3DProps) {
       hearingMidi,
       hearingCell,
       flashedMidi,
-      activeRiffHighlight,
       hoveredCell,
     }),
-    [activeRiffHighlight, flashedMidi, hearingCell, hearingMidi, hoveredCell],
+    [flashedMidi, hearingCell, hearingMidi, hoveredCell],
   );
 
   useEffect(() => {
