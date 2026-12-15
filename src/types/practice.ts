@@ -1,4 +1,5 @@
 import type { MetalGrooveId } from "../utils/metalGrooves";
+import type { FeatureUsageState } from "./featureUsage";
 
 export const STORAGE_KEY = "adhd_guitar_app_v1" as const;
 export const MAX_PINNED_PROJECTS = 3 as const;
@@ -85,6 +86,8 @@ export interface UserPreferences {
   masterVolume: number; // 0.0 to 1.0
   /** Quick Riff Scratchpad fret/technique ideas (zero-migration JSON sync) */
   riffScratchpads?: RiffScratchpadNote[];
+  /** Per-feature usage counts & active dwell time for bloat auditing */
+  featureUsage?: FeatureUsageState;
 }
 
 export interface PracticeAppState {

@@ -32,6 +32,7 @@ import {
   sanitizeEarTrainerState,
 } from "../utils/earTrainerDefaults";
 import { sanitizeRiffScratchpads } from "../utils/riffScratchpad";
+import { sanitizeFeatureUsageState } from "../utils/featureUsage";
 import {
   EAR_TRAINER_STORAGE_KEY,
   type EarTrainerPersistedState,
@@ -140,6 +141,9 @@ function sanitizePreferences(raw: unknown): UserPreferences {
       DEFAULT_PREFERENCES.masterVolume,
     ),
     riffScratchpads: sanitizeRiffScratchpads(obj.riffScratchpads),
+    ...(obj.featureUsage !== undefined
+      ? { featureUsage: sanitizeFeatureUsageState(obj.featureUsage) }
+      : {}),
   };
 }
 

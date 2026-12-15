@@ -12,15 +12,13 @@ import {
   settleBounce,
   settleSquash,
 } from "../../utils/ballMotion";
-import { HIGHLIGHT_COLORS } from "../../utils/fretboardModel";
 import { usePrefersReducedMotion } from "../../hooks/usePrefersReducedMotion";
 
 const VOICES: readonly TimelineVoice[] = ["lead", "harmony"];
 const VOICE_COLOR: Record<TimelineVoice, string> = {
   lead: "#fbbf24",
-  harmony: HIGHLIGHT_COLORS.riffHarmony.border,
+  harmony: "#e879f9",
 };
-const RIFF_LEAD_COLOR = HIGHLIGHT_COLORS.riffLead.border;
 const RIPPLE_SEC = 0.55;
 
 interface VoiceEls {
@@ -124,12 +122,10 @@ export function FretboardBall2D({
       let alpha = 1;
       let squash = 0;
       let size = 24;
-      let source: string | null = null;
 
       if (phase?.kind === "hop") {
         const a = locate(phase.from, box, scrollBox);
         const b = locate(phase.to, box, scrollBox);
-        source = phase.to.source;
         if (a && b) {
           size = Math.min(a.size, b.size);
           if (!a.onScreen && !b.onScreen) alpha = 0.35;
@@ -148,7 +144,6 @@ export function FretboardBall2D({
         }
       } else if (phase?.kind === "drop") {
         const b = locate(phase.to, box, scrollBox);
-        source = phase.to.source;
         if (b) {
           size = b.size;
           pos = b;
@@ -157,7 +152,6 @@ export function FretboardBall2D({
         }
       } else if (phase?.kind === "settle") {
         const a = locate(phase.at, box, scrollBox);
-        source = phase.at.source;
         if (a) {
           size = a.size;
           pos = a;
@@ -169,11 +163,7 @@ export function FretboardBall2D({
         }
       }
 
-      const colorSource = source ?? landed?.source ?? null;
-      setColor(
-        v,
-        voice === "lead" && colorSource === "riff" ? RIFF_LEAD_COLOR : VOICE_COLOR[voice],
-      );
+      setColor(v, VOICE_COLOR[voice]);
 
       // Landing ripple, once per note
       if (landed && landingKey(landed) !== v.lastLanding) {

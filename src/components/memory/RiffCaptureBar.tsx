@@ -26,6 +26,7 @@ import {
   SCRATCHPAD_TECHNIQUE_TOKENS,
   auditionScratchpadTokens,
 } from "../../utils/riffScratchpad";
+import { usePractice } from "../../context/PracticeContext";
 
 interface RiffCaptureBarProps {
   clips: RiffClipMetadata[];
@@ -68,6 +69,7 @@ function InlineClipPlayer({
   onDelete,
   onRename,
 }: InlineClipPlayerProps) {
+  const { trackFeatureUse } = usePractice();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -87,6 +89,7 @@ function InlineClipPlayer({
     if (playing) {
       el.pause();
     } else {
+      trackFeatureUse("practice.riff_recorder");
       ensurePlaybackAudioSession({ fromUserGesture: true });
       void el.play().catch(() => {
         setPlaying(false);
@@ -276,6 +279,7 @@ export function RiffCaptureBar({
   onSaveScratchpad,
   onDeleteScratchpad,
 }: RiffCaptureBarProps) {
+  const { trackFeatureUse } = usePractice();
   const projectMap = new Map(projects.map((p) => [p.id, p.title]));
   const [activeTab, setActiveTab] = useState<"voice" | "scratchpad">("voice");
 
@@ -325,6 +329,7 @@ export function RiffCaptureBar({
       stopAudition();
       return;
     }
+    trackFeatureUse("practice.riff_scratchpad");
     stopAudition();
     setPlayingId(id);
     stopAuditionRef.current = auditionScratchpadTokens({
@@ -345,11 +350,13 @@ export function RiffCaptureBar({
   };
 
   const handleAppendToken = (token: string) => {
+    trackFeatureUse("practice.riff_scratchpad");
     setDraftTokens((prev) => (prev.length >= 48 ? prev : [...prev, token]));
   };
 
   const handleSaveDraft = () => {
     if (draftTokens.length === 0) return;
+    trackFeatureUse("practice.riff_scratchpad");
     const now = new Date();
     const fallbackTitle = activeProject
       ? `${activeProject.title} Riff`
@@ -425,7 +432,10 @@ export function RiffCaptureBar({
           id="btn-riff-tab-voice"
           type="button"
           aria-pressed={activeTab === "voice"}
-          onClick={() => setActiveTab("voice")}
+          onClick={() => {
+            setActiveTab("voice");
+            trackFeatureUse("practice.riff_recorder");
+          }}
           className={`flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors touch-manipulation ${
             activeTab === "voice"
               ? "bg-zinc-800 text-zinc-100 shadow-sm"
@@ -442,7 +452,10 @@ export function RiffCaptureBar({
           id="btn-riff-tab-scratchpad"
           type="button"
           aria-pressed={activeTab === "scratchpad"}
-          onClick={() => setActiveTab("scratchpad")}
+          onClick={() => {
+            setActiveTab("scratchpad");
+            trackFeatureUse("practice.riff_scratchpad");
+          }}
           className={`flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors touch-manipulation ${
             activeTab === "scratchpad"
               ? "bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/40"

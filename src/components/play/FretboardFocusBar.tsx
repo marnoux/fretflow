@@ -3,7 +3,6 @@ import {
   ChevronRight,
   Compass,
   Crosshair,
-  Flame,
   Grid2x2,
   Layers,
   Link2,
@@ -51,12 +50,9 @@ interface FretboardFocusBarProps {
   fretboardView: FretboardViewMode;
   tuning: TuningConfig;
   display: FretboardDisplaySettings;
-  isRiffLabOpen: boolean;
-  isRiffPlaying: boolean;
   isSoloCoachOpen: boolean;
   isPlayingChunkNotes: boolean;
   hearingCell: HearingFretCell | null;
-  onToggleRiffLab: () => void;
   onToggleSoloCoach: () => void;
   onTogglePlayChunkNotes: (notes: readonly FretSequenceNote[]) => void;
   onUpdateDisplay: (partial: Partial<FretboardDisplaySettings>) => void;
@@ -117,12 +113,9 @@ export function FretboardFocusBar({
   fretboardView,
   tuning,
   display,
-  isRiffLabOpen,
-  isRiffPlaying,
   isSoloCoachOpen,
   isPlayingChunkNotes,
   hearingCell,
-  onToggleRiffLab,
   onToggleSoloCoach,
   onTogglePlayChunkNotes,
   onUpdateDisplay,
@@ -292,26 +285,7 @@ export function FretboardFocusBar({
             </span>
           </button>
 
-          {/* Riff Lab & Solo Coach Sandbox Toggles */}
-          <button
-            id="btn-toggle-riff-lab"
-            type="button"
-            onClick={onToggleRiffLab}
-            aria-pressed={isRiffLabOpen}
-            title="Open Drop A Pedal-Point Riff Builder, Diatonic 3rd Harmonizer & 1-Finger Barres"
-            className={`inline-flex h-8 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-semibold transition-colors touch-manipulation ${
-              isRiffLabOpen || isRiffPlaying
-                ? "border-amber-400/75 bg-amber-500/20 text-amber-100 shadow-[0_0_12px_rgba(251,191,36,0.18)]"
-                : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-amber-400/45 hover:text-amber-200"
-            }`}
-          >
-            <Flame className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>Riff Lab</span>
-            {isRiffPlaying && (
-              <span className="h-1.5 w-1.5 rounded-full bg-amber-300 animate-pulse" />
-            )}
-          </button>
-
+          {/* Solo Coach Toggle */}
           <button
             id="btn-toggle-solo-coach"
             type="button"
@@ -328,7 +302,7 @@ export function FretboardFocusBar({
             <span>Solo Coach</span>
           </button>
 
-          {coreMeta && display.focusOverlay === "none" && !isRiffLabOpen && (
+          {coreMeta && display.focusOverlay === "none" && (
             <span className="hidden xl:inline-flex items-center gap-1.5 rounded-lg bg-zinc-950/80 border border-zinc-800/80 px-2.5 py-1 font-mono text-[11px] text-zinc-400">
               <span className="text-amber-300/90 font-sans font-medium">
                 {rootName} string:

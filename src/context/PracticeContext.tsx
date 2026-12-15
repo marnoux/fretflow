@@ -26,6 +26,11 @@ import {
 } from "../types/practice";
 import type { ScalePlayerPersistedState } from "../types/scalePlayer";
 import type { EarTrainerPersistedState } from "../types/earTrainer";
+import type {
+  FeatureId,
+  FeatureUsageBatch,
+  FeatureUsageState,
+} from "../types/featureUsage";
 import {
   createDefaultScalePlayerState,
   sanitizeScalePlayerState,
@@ -35,6 +40,13 @@ import {
   sanitizeEarTrainerState,
 } from "../utils/earTrainerDefaults";
 import { sanitizeRiffScratchpads } from "../utils/riffScratchpad";
+import {
+  applyFeatureUsageBatch,
+  createDefaultFeatureUsageState,
+  isFeatureUsageEqual,
+  mergeFeatureUsageStates,
+  sanitizeFeatureUsageState,
+} from "../utils/featureUsage";
 import {
   readSafeLocalStorage,
   writeSafeLocalStorage,
@@ -168,6 +180,9 @@ export function sanitizePracticeState(raw: unknown): PracticeAppState | null {
       DEFAULT_PREFERENCES.masterVolume,
     ),
     riffScratchpads: sanitizeRiffScratchpads(rawPrefs.riffScratchpads),
+    ...(rawPrefs.featureUsage !== undefined
+      ? { featureUsage: sanitizeFeatureUsageState(rawPrefs.featureUsage) }
+      : {}),
   };
 
   let pinnedCount = 0;
@@ -355,6 +370,7 @@ export type PracticeAction =
   | { type: "ASSIGN_RIFF_PROJECT"; id: string; projectId: string | null }
   | { type: "DELETE_RIFF_CLIP"; id: string }
   | { type: "UPDATE_PREFERENCES"; payload: Partial<UserPreferences> }
+  | { type: "SET_FEATURE_USAGE"; payload: FeatureUsageState }
   | { type: "IMPORT_STATE"; payload: PracticeAppState };
 
 function recomputeProjectLastSummary(
@@ -628,6 +644,15 @@ export function practiceReducer(
         },
       };
 
+    case "SET_FEATURE_USAGE":
+      return {
+        ...state,
+        preferences: {
+          ...state.preferences,
+          featureUsage: action.payload,
+        },
+      };
+
     case "IMPORT_STATE":
       return action.payload;
 
@@ -657,6 +682,10 @@ interface PracticeContextValue {
   setScalePlayerState: Dispatch<SetStateAction<ScalePlayerPersistedState>>;
   earTrainerState: EarTrainerPersistedState;
   setEarTrainerState: Dispatch<SetStateAction<EarTrainerPersistedState>>;
+  featureUsage: FeatureUsageState;
+  trackFeatureUse: (featureId: FeatureId, opts?: { cooldownMs?: number }) => void;
+  recordFeatureUsageBatch: (batch: FeatureUsageBatch) => void;
+  resetFeatureUsage: () => void;
   activeProject: ActiveProject | null;
   pinnedProjects: ActiveProject[];
   parkedProjects: ActiveProject[];
@@ -747,6 +776,8 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
   // Refs for synchronous access during mutations and coalesced PocketBase writes.
   const stateRef = useRef(state);
   stateRef.current = state;
+  const latestPreferencesRef = useRef<UserPreferences>(state.preferences);
+  const lastExplicitTrackMsRef = useRef<Partial<Record<FeatureId, number>>>({});
 
   const userStateRecordIdRef = useRef<string | null>(null);
   const inFlightWritesRef = useRef(0);
@@ -893,18 +924,40 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       if (!mountedRef.current) return;
 
       userStateRecordIdRef.current = loaded.userStateRecordId;
-      hasHydratedOnceRef.current = true;
 
-      rawDispatch({ type: "IMPORT_STATE", payload: loaded.practiceState });
+      const localUsage = hasHydratedOnceRef.current
+        ? latestPreferencesRef.current.featureUsage
+        : undefined;
+      const remoteUsage = loaded.practiceState.preferences.featureUsage;
+      const mergedUsage =
+        localUsage || remoteUsage
+          ? mergeFeatureUsageStates(localUsage, remoteUsage)
+          : createDefaultFeatureUsageState();
+
+      const mergedPracticeState: PracticeAppState = {
+        ...loaded.practiceState,
+        preferences: {
+          ...loaded.practiceState.preferences,
+          featureUsage: mergedUsage,
+        },
+      };
+
+      hasHydratedOnceRef.current = true;
+      latestPreferencesRef.current = mergedPracticeState.preferences;
+
+      rawDispatch({ type: "IMPORT_STATE", payload: mergedPracticeState });
       rawSetScalePlayerState(loaded.scalePlayerState);
       rawSetEarTrainerState(loaded.earTrainerState);
 
-      writeSafeLocalStorage(practiceCacheKey, loaded.practiceState);
+      writeSafeLocalStorage(practiceCacheKey, mergedPracticeState);
       writeSafeLocalStorage(scaleCacheKey, loaded.scalePlayerState);
       writeSafeLocalStorage(earCacheKey, loaded.earTrainerState);
 
       if (loaded.migratedScalePlayer) {
         queueUserStatePatch({ scale_player: loaded.scalePlayerState }, 200);
+      }
+      if (!isFeatureUsageEqual(remoteUsage, mergedUsage)) {
+        queueUserStatePatch({ preferences: mergedPracticeState.preferences }, 600);
       }
 
       setIsHydrating(false);
@@ -1200,16 +1253,29 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
 
         case "UPDATE_PREFERENCES": {
           const nextPreferences: UserPreferences = {
-            ...current.preferences,
+            ...latestPreferencesRef.current,
             ...action.payload,
           };
+          latestPreferencesRef.current = nextPreferences;
           rawDispatch(action);
           queueUserStatePatch({ preferences: nextPreferences }, 400);
           return;
         }
 
+        case "SET_FEATURE_USAGE": {
+          const nextPreferences: UserPreferences = {
+            ...latestPreferencesRef.current,
+            featureUsage: action.payload,
+          };
+          latestPreferencesRef.current = nextPreferences;
+          rawDispatch(action);
+          queueUserStatePatch({ preferences: nextPreferences }, 5000);
+          return;
+        }
+
         case "IMPORT_STATE": {
           const { state: remapped } = remapStateToPbIds(action.payload);
+          latestPreferencesRef.current = remapped.preferences;
           rawDispatch({ type: "IMPORT_STATE", payload: remapped });
           void trackWrite(async () => {
             const synced = await syncImportedPracticeState(
@@ -1219,6 +1285,7 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
             );
             userStateRecordIdRef.current = synced.userStateRecordId;
             if (mountedRef.current) {
+              latestPreferencesRef.current = synced.practiceState.preferences;
               rawDispatch({
                 type: "IMPORT_STATE",
                 payload: synced.practiceState,
@@ -1230,6 +1297,89 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       }
     },
     [queueUserStatePatch, trackWrite, userId],
+  );
+
+  const recordFeatureUsageBatch = useCallback(
+    (batch: FeatureUsageBatch) => {
+      const now = new Date();
+      const nowMs = now.getTime();
+      const resolvedUses: Partial<Record<FeatureId, number>> = {
+        ...(batch.uses ?? {}),
+      };
+
+      if (batch.implicitUses && batch.implicitUses.length > 0) {
+        for (const id of batch.implicitUses) {
+          const lastExplicit = lastExplicitTrackMsRef.current[id] ?? 0;
+          if (nowMs - lastExplicit >= 60_000) {
+            resolvedUses[id] = (resolvedUses[id] ?? 0) + 1;
+            lastExplicitTrackMsRef.current[id] = nowMs;
+          }
+        }
+      }
+
+      const nextUsage = applyFeatureUsageBatch(
+        latestPreferencesRef.current.featureUsage,
+        { uses: resolvedUses, seconds: batch.seconds },
+        now,
+      );
+      if (nextUsage === latestPreferencesRef.current.featureUsage) {
+        return;
+      }
+
+      const nextPreferences: UserPreferences = {
+        ...latestPreferencesRef.current,
+        featureUsage: nextUsage,
+      };
+      latestPreferencesRef.current = nextPreferences;
+      rawDispatch({ type: "SET_FEATURE_USAGE", payload: nextUsage });
+      queueUserStatePatch({ preferences: nextPreferences }, 5000);
+
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "hidden"
+      ) {
+        void flushUserStatePatch();
+      }
+    },
+    [flushUserStatePatch, queueUserStatePatch],
+  );
+
+  const trackFeatureUse = useCallback(
+    (featureId: FeatureId, opts?: { cooldownMs?: number }) => {
+      const cooldownMs = opts?.cooldownMs ?? 5000;
+      const nowMs = Date.now();
+      const prevMs = lastExplicitTrackMsRef.current[featureId] ?? 0;
+      if (cooldownMs > 0 && nowMs - prevMs < cooldownMs) {
+        return;
+      }
+      lastExplicitTrackMsRef.current[featureId] = nowMs;
+      recordFeatureUsageBatch({ uses: { [featureId]: 1 } });
+    },
+    [recordFeatureUsageBatch],
+  );
+
+  const resetFeatureUsage = useCallback(() => {
+    const nowIso = new Date().toISOString();
+    const fresh: FeatureUsageState = {
+      schemaVersion: 1,
+      trackingStartedAt: nowIso,
+      resetAt: nowIso,
+      features: {},
+    };
+    lastExplicitTrackMsRef.current = {};
+    const nextPreferences: UserPreferences = {
+      ...latestPreferencesRef.current,
+      featureUsage: fresh,
+    };
+    latestPreferencesRef.current = nextPreferences;
+    rawDispatch({ type: "SET_FEATURE_USAGE", payload: fresh });
+    queueUserStatePatch({ preferences: nextPreferences }, 400);
+  }, [queueUserStatePatch]);
+
+  const featureUsage = useMemo<FeatureUsageState>(
+    () =>
+      state.preferences.featureUsage ?? createDefaultFeatureUsageState(),
+    [state.preferences.featureUsage],
   );
 
   const addRiffClipWithBlob = useCallback(
@@ -1360,6 +1510,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setScalePlayerState,
       earTrainerState,
       setEarTrainerState,
+      featureUsage,
+      trackFeatureUse,
+      recordFeatureUsageBatch,
+      resetFeatureUsage,
       activeProject,
       pinnedProjects,
       parkedProjects,
@@ -1381,6 +1535,10 @@ export function PracticeProvider({ children }: { children: ReactNode }) {
       setScalePlayerState,
       earTrainerState,
       setEarTrainerState,
+      featureUsage,
+      trackFeatureUse,
+      recordFeatureUsageBatch,
+      resetFeatureUsage,
       activeProject,
       pinnedProjects,
       parkedProjects,

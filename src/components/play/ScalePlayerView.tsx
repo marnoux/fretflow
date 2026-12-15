@@ -28,8 +28,6 @@ import type {
   MixerState,
   PitchClass,
   ProgressionPreset,
-  RiffLabState,
-  RiffStep,
   ScaleDegree,
 } from "../../types/scalePlayer";
 import {
@@ -50,15 +48,11 @@ import {
 } from "../../utils/musicTheory";
 import { getTuningLabel } from "../../utils/tunings";
 import { isMetalGrooveId } from "../../utils/metalGrooves";
-import {
-  RiffSequencerEngine,
-  type ActiveRiffHighlight,
-  type RiffScheduledStep,
-} from "../../utils/riffSequencerEngine";
-import { noteTimeline, type TimelineNoteInput } from "../../utils/noteTimeline";
 import { fingerMidiSequence } from "../../utils/fingering";
 import { DEFAULT_MIXER_STATE } from "../../utils/scalePlayerDefaults";
 import { usePractice } from "../../context/PracticeContext";
+import { useActiveFeatureDwell } from "../../hooks/useFeatureTracking";
+import type { FeatureId } from "../../types/featureUsage";
 import {
   useScalePlayerAudio,
   type FretSequenceNote,
@@ -67,7 +61,6 @@ import {
 import { Fretboard } from "./Fretboard";
 import { FretboardFocusBar } from "./FretboardFocusBar";
 import { DegreeFilterBar } from "./DegreeFilterBar";
-import { RiffSandboxPanel } from "./RiffSandboxPanel";
 import { SoloCoachStrip } from "./SoloCoachStrip";
 import { ChordDeck } from "./ChordDeck";
 import { ScaleSelectorDrawer } from "./ScaleSelectorDrawer";
@@ -83,36 +76,6 @@ import { PlaySettingsModal } from "./PlaySettingsModal";
 
 // three.js is only downloaded when the 3D player's view is switched on
 const Fretboard3D = lazy(() => import("./Fretboard3D"));
-
-const TIMELINE_RIFF = "riff";
-
-/** Feed the riff sequencer's scheduled + projected steps to the 3D ball */
-function publishRiffSteps(steps: RiffScheduledStep[], stepSec: number): void {
-  if (steps.length === 0) return;
-  const notes: TimelineNoteInput[] = [];
-  for (const step of steps) {
-    if (step.lead) {
-      notes.push({
-        stringIndex: step.lead.stringIndex,
-        fret: step.lead.fret,
-        midi: step.lead.midi,
-        time: step.time,
-        voice: "lead",
-      });
-    }
-    if (step.harmony) {
-      notes.push({
-        stringIndex: step.harmony.stringIndex,
-        fret: step.harmony.fret,
-        midi: step.harmony.midi,
-        time: step.time,
-        voice: "harmony",
-      });
-    }
-  }
-  // Replace from half a step early so jittered re-projections never duplicate
-  noteTimeline.publish(TIMELINE_RIFF, notes, steps[0].time - stepSec * 0.5);
-}
 
 interface ScalePlayerViewProps {
   /** Whether the Play view is currently visible/active */
@@ -148,8 +111,11 @@ export function ScalePlayerView({
   globalMasterVolume,
   onAudioActiveChange,
 }: ScalePlayerViewProps) {
-  const { scalePlayerState: state, setScalePlayerState: setState } =
-    usePractice();
+  const {
+    scalePlayerState: state,
+    setScalePlayerState: setState,
+    trackFeatureUse,
+  } = usePractice();
 
   // Transient UI states
   const [selectedChordDegree, setSelectedChordDegree] = useState<number>(0);
@@ -166,14 +132,8 @@ export function ScalePlayerView({
   const [isMixerOpen, setIsMixerOpen] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isPlaySettingsOpen, setIsPlaySettingsOpen] = useState(false);
-  const [isRiffLabOpen, setIsRiffLabOpen] = useState(false);
   const [isSoloCoachOpen, setIsSoloCoachOpen] = useState(false);
 
-  // Riff Sequencer transient state
-  const [isRiffPlaying, setIsRiffPlaying] = useState(false);
-  const [activeRiffHighlight, setActiveRiffHighlight] =
-    useState<ActiveRiffHighlight | null>(null);
-  const riffEngineRef = useRef<RiffSequencerEngine | null>(null);
   const colorResolutionTimerRef = useRef<number | null>(null);
 
   // Custom progression editor state
@@ -383,9 +343,59 @@ export function ScalePlayerView({
 
   const { stopFretSequence, togglePlayFretSequence } = audio;
 
+  const activePlayDwellFeatures = useMemo<FeatureId[]>(() => {
+    const ids: FeatureId[] = [
+      state.display.boardView === "perspective"
+        ? "play.fretboard_3d"
+        : "play.fretboard_2d",
+    ];
+    if (state.display.boardView === "flat" && state.display.showBallIn2D) {
+      ids.push("play.ball_2d");
+    }
+    if (isSoloCoachOpen) {
+      ids.push("play.solo_coach");
+    }
+    if (state.display.mirrorFifthString) {
+      ids.push("play.mirror_fifth");
+    }
+    if (state.display.focusOverlay === "island") {
+      ids.push("play.focus_island");
+    } else if (state.display.focusOverlay === "chunks") {
+      ids.push("play.focus_chunks");
+    } else if (state.display.focusOverlay === "inlays") {
+      ids.push("play.focus_inlays");
+    } else if (state.display.focusOverlay === "octaves") {
+      ids.push("play.focus_octaves");
+    }
+    if (editingCustomProg !== null) {
+      ids.push("play.custom_progression");
+    }
+    if (audio.isProgressionPlaying) {
+      ids.push("play.chord_deck");
+    }
+    if (audio.isBeatPlaying) {
+      ids.push("play.beat_groove");
+    }
+    return ids;
+  }, [
+    audio.isBeatPlaying,
+    audio.isProgressionPlaying,
+    editingCustomProg,
+    isSoloCoachOpen,
+    state.display.boardView,
+    state.display.focusOverlay,
+    state.display.mirrorFifthString,
+    state.display.showBallIn2D,
+  ]);
+
+  useActiveFeatureDwell(activePlayDwellFeatures, {
+    active: isActive,
+    keepAlive: audio.isAnyAudioPlaying,
+  });
+
   useEffect(() => {
-    onAudioActiveChange?.(audio.isAnyAudioPlaying || isRiffPlaying);
-  }, [audio.isAnyAudioPlaying, isRiffPlaying, onAudioActiveChange]);
+    onAudioActiveChange?.(audio.isAnyAudioPlaying);
+  }, [audio.isAnyAudioPlaying, onAudioActiveChange]);
 
   // Stop highlighted 3NPS chunk playback if the user leaves Play, changes overlay,
   // or changes the position/scale/root/tuning/fret count.
@@ -402,105 +412,29 @@ export function ScalePlayerView({
     stopFretSequence,
   ]);
 
-  // Keep RiffSequencerEngine synced with current Play state
-  useEffect(() => {
-    const cfg = {
-      bpm: state.bpm,
-      subdivision: state.riffLab.subdivision,
-      steps: state.riffLab.steps,
-      harmonizerEnabled: state.riffLab.harmonizerEnabled,
-      harmonyDirection: state.riffLab.harmonyDirection,
-      withDrums: state.riffLab.withDrums,
-      beatSound: state.beatSound,
-      rootPc: state.rootPc,
-      scale: activeFretboardScale,
-      tuning: state.tuning,
-      maxFrets: state.display.fretCount,
-      masterVolume: state.mixer.masterMuted ? 0 : globalMasterVolume,
-    };
-
-    if (!riffEngineRef.current) {
-      riffEngineRef.current = new RiffSequencerEngine(cfg, (hl) => {
-        setActiveRiffHighlight(hl);
-        // null = stopped: drop the ball's projected upcoming steps
-        if (hl === null) noteTimeline.cancelUpcoming(TIMELINE_RIFF);
-      });
-      riffEngineRef.current.setScheduleListener(publishRiffSteps);
-    } else {
-      riffEngineRef.current.updateConfig(cfg);
-    }
-  }, [
-    activeFretboardScale,
-    globalMasterVolume,
-    state.beatSound,
-    state.bpm,
-    state.display.fretCount,
-    state.mixer.masterMuted,
-    state.riffLab,
-    state.rootPc,
-    state.tuning,
-  ]);
-
-  // Stop riff engine when switching away from Play tab or unmounting
-  useEffect(() => {
-    if (!isActive && isRiffPlaying) {
-      riffEngineRef.current?.stop();
-      setIsRiffPlaying(false);
-      setActiveRiffHighlight(null);
-    }
-  }, [isActive, isRiffPlaying]);
-
   useEffect(() => {
     return () => {
       if (colorResolutionTimerRef.current !== null) {
         window.clearTimeout(colorResolutionTimerRef.current);
       }
-      riffEngineRef.current?.dispose();
-      riffEngineRef.current = null;
     };
   }, []);
 
-  const stopRiffSequencer = useCallback(() => {
-    riffEngineRef.current?.stop();
-    setIsRiffPlaying(false);
-    setActiveRiffHighlight(null);
-  }, []);
-
-  const handleToggleRiffPlay = useCallback(() => {
-    if (isRiffPlaying) {
-      stopRiffSequencer();
-      return;
-    }
-    audio.stopAll();
-    riffEngineRef.current?.start();
-    setIsRiffPlaying(true);
-  }, [audio, isRiffPlaying, stopRiffSequencer]);
-
   const handleTogglePlayChunkNotes = useCallback(
     (notes: readonly FretSequenceNote[]) => {
-      stopRiffSequencer();
+      trackFeatureUse(
+        state.display.focusOverlay === "island"
+          ? "play.focus_island"
+          : "play.focus_chunks",
+      );
       togglePlayFretSequence(notes);
     },
-    [stopRiffSequencer, togglePlayFretSequence],
-  );
-
-  const handlePreviewRiffStep = useCallback((step: RiffStep) => {
-    riffEngineRef.current?.previewStep(step);
-  }, []);
-
-  const handleUpdateRiffLab = useCallback(
-    (updater: (prev: RiffLabState) => RiffLabState) => {
-      setState((prev) => ({
-        ...prev,
-        riffLab: updater(prev.riffLab),
-      }));
-    },
-    [],
+    [state.display.focusOverlay, togglePlayFretSequence, trackFeatureUse],
   );
 
   const handleSelectDropABarrePreset = useCallback(
     (preset: ProgressionPreset, autoPlay = false) => {
-      stopRiffSequencer();
+      trackFeatureUse("play.drop_a_barres");
       setState((prev) => ({
         ...prev,
         voicing: "power",
@@ -514,11 +448,12 @@ export function ScalePlayerView({
         }, 25);
       }
     },
-    [audio, showToast, stopRiffSequencer],
+    [audio, showToast, trackFeatureUse],
   );
 
   const handleHearColorResolution = useCallback(
     (tensionMidi: number, resolveMidi: number) => {
+      trackFeatureUse("play.solo_coach");
       if (colorResolutionTimerRef.current !== null) {
         window.clearTimeout(colorResolutionTimerRef.current);
       }
@@ -528,7 +463,7 @@ export function ScalePlayerView({
         colorResolutionTimerRef.current = null;
       }, 480);
     },
-    [audio],
+    [audio, trackFeatureUse],
   );
 
   // Active chord driving the fretboard highlights
@@ -566,6 +501,7 @@ export function ScalePlayerView({
   // Handlers
   const handleSelectChordPad = useCallback(
     (chord: DiatonicChord, options?: { bassOctaveUp?: boolean }) => {
+      trackFeatureUse("play.chord_deck");
       setSelectedChordDegree(chord.degreeIndex);
       setActivePlaybackChord(null);
       if (!state.hasDismissedStartTip) {
@@ -573,11 +509,12 @@ export function ScalePlayerView({
       }
       audio.triggerChordPad(chord, options);
     },
-    [audio, state.hasDismissedStartTip],
+    [audio, state.hasDismissedStartTip, trackFeatureUse],
   );
 
   const handleSelectScale = useCallback(
     (nextScaleId: string) => {
+      trackFeatureUse("play.scale_selector");
       const nextScale = getScaleById(nextScaleId);
       const nextChords = buildDiatonicChords(
         state.rootPc,
@@ -612,14 +549,19 @@ export function ScalePlayerView({
       });
       setSelectedChordDegree(0);
     },
-    [state.rootPc, state.voicing],
+    [state.rootPc, state.voicing, trackFeatureUse],
   );
 
-  const handleSelectRoot = useCallback((pc: PitchClass) => {
-    setState((prev) => ({ ...prev, rootPc: pc }));
-  }, []);
+  const handleSelectRoot = useCallback(
+    (pc: PitchClass) => {
+      trackFeatureUse("play.scale_selector");
+      setState((prev) => ({ ...prev, rootPc: pc }));
+    },
+    [trackFeatureUse],
+  );
 
   const handleCycleVoicing = useCallback(() => {
+    trackFeatureUse("play.chord_deck");
     setState((prev) => {
       const next: ChordVoicing =
         prev.voicing === "triad"
@@ -638,34 +580,43 @@ export function ScalePlayerView({
             : prev.targetDegree,
       };
     });
-  }, []);
+  }, [trackFeatureUse]);
 
-  const handleChangeVoicing = useCallback((voicing: ChordVoicing) => {
-    setState((prev) => ({
-      ...prev,
-      voicing,
-      targetDegree:
-        voicing !== "seventh" && prev.targetDegree === "7"
-          ? "1"
-          : prev.targetDegree,
-    }));
-  }, []);
+  const handleChangeVoicing = useCallback(
+    (voicing: ChordVoicing) => {
+      trackFeatureUse("play.chord_deck");
+      setState((prev) => ({
+        ...prev,
+        voicing,
+        targetDegree:
+          voicing !== "seventh" && prev.targetDegree === "7"
+            ? "1"
+            : prev.targetDegree,
+      }));
+    },
+    [trackFeatureUse],
+  );
 
-  const handleChangeBeatSound = useCallback((beatSound: BeatSoundMode) => {
-    setState((prev) => {
-      let nextSig = prev.timeSignature;
-      if (beatSound === "groove-4-4" || isMetalGrooveId(beatSound)) {
-        nextSig = "4/4";
-      } else if (beatSound === "groove-6-8") {
-        nextSig = "6/8";
-      } else if (beatSound === "groove-7-4") {
-        nextSig = "7/4";
-      }
-      return { ...prev, beatSound, timeSignature: nextSig };
-    });
-  }, []);
+  const handleChangeBeatSound = useCallback(
+    (beatSound: BeatSoundMode) => {
+      trackFeatureUse("play.beat_groove");
+      setState((prev) => {
+        let nextSig = prev.timeSignature;
+        if (beatSound === "groove-4-4" || isMetalGrooveId(beatSound)) {
+          nextSig = "4/4";
+        } else if (beatSound === "groove-6-8") {
+          nextSig = "6/8";
+        } else if (beatSound === "groove-7-4") {
+          nextSig = "7/4";
+        }
+        return { ...prev, beatSound, timeSignature: nextSig };
+      });
+    },
+    [trackFeatureUse],
+  );
 
   const handleTapTempo = useCallback(() => {
+    trackFeatureUse("play.beat_groove");
     const now = performance.now();
     const taps = tapTimesRef.current;
     if (taps.length > 0 && now - taps[taps.length - 1] > 2400) {
@@ -685,9 +636,10 @@ export function ScalePlayerView({
         setState((prev) => ({ ...prev, bpm: nextBpm }));
       }
     }
-  }, []);
+  }, [trackFeatureUse]);
 
   const handleSurpriseMe = useCallback(() => {
+    trackFeatureUse("play.surprise_me", { cooldownMs: 1500 });
     const randomRoot = Math.floor(Math.random() * 12) as PitchClass;
     const pool = SCALES.filter((s) => s.featured);
     const pickPool = Math.random() < 0.72 && pool.length > 0 ? pool : SCALES;
@@ -721,11 +673,12 @@ export function ScalePlayerView({
     showToast(
       `Surprise! ${formatRootName(randomRoot, randomScale)} ${randomScale.name}`,
     );
-  }, [audio, showToast, state.voicing]);
+  }, [audio, showToast, state.voicing, trackFeatureUse]);
 
   const handleCycleJamScale = useCallback(
     (direction: 1 | -1) => {
       if (compatibleScales.length <= 1) return;
+      trackFeatureUse("play.jam_scales");
       const currentId = state.jamScaleId ?? mainScale.id;
       const currentIdx = Math.max(
         0,
@@ -744,19 +697,28 @@ export function ScalePlayerView({
         `Jam scale: ${formatRootName(state.rootPc, nextScale)} ${nextScale.name}`,
       );
     },
-    [compatibleScales, mainScale.id, showToast, state.jamScaleId, state.rootPc],
+    [
+      compatibleScales,
+      mainScale.id,
+      showToast,
+      state.jamScaleId,
+      state.rootPc,
+      trackFeatureUse,
+    ],
   );
 
   const handleSelectAuto = useCallback(() => {
+    trackFeatureUse("play.chord_deck");
     setState((prev) => ({ ...prev, activeProgressionId: "auto" }));
     showToast("Playing random chords");
     window.setTimeout(() => {
       audio.startProgression();
     }, 20);
-  }, [audio, showToast]);
+  }, [audio, showToast, trackFeatureUse]);
 
   const handleSaveCustomProgression = useCallback(
     (prog: CustomProgression, andPlay: boolean) => {
+      trackFeatureUse("play.custom_progression");
       audio.stopCustomPreview();
       setState((prev) => {
         const exists = prev.customProgressions.some((p) => p.id === prog.id);
@@ -777,7 +739,7 @@ export function ScalePlayerView({
         window.setTimeout(() => audio.startProgression(), 30);
       }
     },
-    [audio, showToast],
+    [audio, showToast, trackFeatureUse],
   );
 
   const handleDeleteCustomProgression = useCallback(
@@ -797,27 +759,54 @@ export function ScalePlayerView({
     [suggestedProgressions],
   );
 
-  const handleUpdateMixer = useCallback((partial: Partial<MixerState>) => {
-    setState((prev) => ({
-      ...prev,
-      mixer: {
-        ...prev.mixer,
-        ...partial,
-        noteMixer: partial.noteMixer
-          ? { ...prev.mixer.noteMixer, ...partial.noteMixer }
-          : prev.mixer.noteMixer,
-      },
-    }));
-  }, []);
+  const handleUpdateMixer = useCallback(
+    (partial: Partial<MixerState>) => {
+      trackFeatureUse("play.mixer");
+      setState((prev) => ({
+        ...prev,
+        mixer: {
+          ...prev.mixer,
+          ...partial,
+          noteMixer: partial.noteMixer
+            ? { ...prev.mixer.noteMixer, ...partial.noteMixer }
+            : prev.mixer.noteMixer,
+        },
+      }));
+    },
+    [trackFeatureUse],
+  );
 
   const handleUpdateDisplay = useCallback(
     (partial: Partial<FretboardDisplaySettings>) => {
+      if (partial.boardView === "perspective") {
+        trackFeatureUse("play.fretboard_3d");
+      } else if (partial.boardView === "flat") {
+        trackFeatureUse("play.fretboard_2d");
+      }
+      if (partial.showBallIn2D === true) {
+        trackFeatureUse("play.ball_2d");
+      }
+      if (partial.mirrorFifthString === true) {
+        trackFeatureUse("play.mirror_fifth");
+      }
+      if (partial.focusOverlay === "island") {
+        trackFeatureUse("play.focus_island");
+      } else if (partial.focusOverlay === "chunks") {
+        trackFeatureUse("play.focus_chunks");
+      } else if (partial.focusOverlay === "inlays") {
+        trackFeatureUse("play.focus_inlays");
+      } else if (partial.focusOverlay === "octaves") {
+        trackFeatureUse("play.focus_octaves");
+      }
+      if (partial.degreeReference !== undefined) {
+        trackFeatureUse("play.degree_filter");
+      }
       setState((prev) => ({
         ...prev,
         display: { ...prev.display, ...partial },
       }));
     },
-    [],
+    [trackFeatureUse],
   );
 
   const anyInternalModalOpen =
@@ -879,11 +868,10 @@ export function ScalePlayerView({
       if (e.code === "Space" || e.key === "Enter") {
         if (focusedByKeyboardRef.current && isPressableControl(e.target)) return;
         e.preventDefault();
-        if (isRiffPlaying) {
-          stopRiffSequencer();
-        } else {
-          audio.toggleProgression();
+        if (!audio.isProgressionPlaying) {
+          trackFeatureUse("play.chord_deck");
         }
+        audio.toggleProgression();
         return;
       }
 
@@ -909,7 +897,6 @@ export function ScalePlayerView({
 
       if (e.key === "0") {
         e.preventDefault();
-        stopRiffSequencer();
         audio.stopAll();
         return;
       }
@@ -935,6 +922,7 @@ export function ScalePlayerView({
       const lower = e.key.toLowerCase();
       if (lower === "r") {
         e.preventDefault();
+        trackFeatureUse("play.scale_selector");
         setIsScaleDrawerOpen(true);
       } else if (lower === "c") {
         e.preventDefault();
@@ -964,6 +952,9 @@ export function ScalePlayerView({
         handleCycleVoicing();
       } else if (lower === "m") {
         e.preventDefault();
+        if (!audio.isBeatPlaying) {
+          trackFeatureUse("play.beat_groove");
+        }
         audio.toggleBeat();
       } else if (lower === "l") {
         e.preventDefault();
@@ -973,17 +964,16 @@ export function ScalePlayerView({
         handleSurpriseMe();
       } else if (lower === "v") {
         e.preventDefault();
-        setIsMixerOpen((v) => !v);
+        setIsMixerOpen((open) => {
+          const next = !open;
+          if (next) trackFeatureUse("play.mixer");
+          return next;
+        });
       } else if (lower === "p") {
         e.preventDefault();
-        setState((prev) => ({
-          ...prev,
-          display: {
-            ...prev.display,
-            boardView:
-              prev.display.boardView === "perspective" ? "flat" : "perspective",
-          },
-        }));
+        const nextBoardView =
+          state.display.boardView === "perspective" ? "flat" : "perspective";
+        handleUpdateDisplay({ boardView: nextBoardView });
       }
     };
 
@@ -998,9 +988,10 @@ export function ScalePlayerView({
     handleCycleVoicing,
     handleSelectChordPad,
     handleSurpriseMe,
+    handleUpdateDisplay,
     isActive,
-    isRiffPlaying,
-    stopRiffSequencer,
+    state.display.boardView,
+    trackFeatureUse,
   ]);
 
   const rootDisplayName = formatRootName(state.rootPc, mainScale);
@@ -1055,7 +1046,10 @@ export function ScalePlayerView({
         <button
           id="btn-open-mixer"
           type="button"
-          onClick={() => setIsMixerOpen(true)}
+          onClick={() => {
+            trackFeatureUse("play.mixer");
+            setIsMixerOpen(true);
+          }}
           aria-label="Mixer"
           title="Mixer & audio settings (V)"
           className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900 text-zinc-200 transition-colors hover:border-zinc-700 hover:bg-zinc-800 hover:text-white touch-manipulation"
@@ -1101,7 +1095,10 @@ export function ScalePlayerView({
             <button
               id="btn-jam-scales"
               type="button"
-              onClick={() => setIsJamDialogOpen(true)}
+              onClick={() => {
+                trackFeatureUse("play.jam_scales");
+                setIsJamDialogOpen(true);
+              }}
               aria-label="Jam scales"
               title="Compatible scales to play over the current progression (C / X)"
               className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors touch-manipulation ${
@@ -1123,7 +1120,10 @@ export function ScalePlayerView({
             <button
               id="btn-scale-selector"
               type="button"
-              onClick={() => setIsScaleDrawerOpen(true)}
+              onClick={() => {
+                trackFeatureUse("play.scale_selector");
+                setIsScaleDrawerOpen(true);
+              }}
               aria-label="Select key and scale"
               title="Select root key and scale (R)"
               className="inline-flex h-10 max-w-full items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900 px-4 text-sm font-semibold text-zinc-100 transition-colors hover:border-zinc-700 hover:bg-zinc-800 touch-manipulation"
@@ -1145,7 +1145,10 @@ export function ScalePlayerView({
             <button
               id="btn-tuning-pill"
               type="button"
-              onClick={() => setIsPlaySettingsOpen(true)}
+              onClick={() => {
+                trackFeatureUse("play.tuning");
+                setIsPlaySettingsOpen(true);
+              }}
               aria-label={`Tuning: ${tuningShortLabel}. Click to change tuning`}
               title="Change string count & guitar tuning (4–9 strings, Drop A, Standard, Custom)"
               className="inline-flex h-10 items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-400/10 px-3 text-xs font-semibold text-amber-200 transition-colors hover:border-amber-400/60 hover:bg-amber-400/15 touch-manipulation"
@@ -1300,7 +1303,7 @@ export function ScalePlayerView({
           </div>
         </div>
 
-        {/* Drop A Mirror, Riff Lab, Solo Coach & Anti-Overload Focus Bar */}
+        {/* Drop A Mirror, Solo Coach & Anti-Overload Focus Bar */}
         <FretboardFocusBar
           rootPc={state.rootPc}
           activeScale={activeFretboardScale}
@@ -1310,17 +1313,17 @@ export function ScalePlayerView({
           fretboardView={state.fretboardView}
           tuning={state.tuning}
           display={state.display}
-          isRiffLabOpen={isRiffLabOpen}
-          isRiffPlaying={isRiffPlaying}
           isSoloCoachOpen={isSoloCoachOpen}
           isPlayingChunkNotes={audio.isPlayingFretSequence}
           hearingCell={audio.hearingCell}
-          onToggleRiffLab={() => setIsRiffLabOpen((v) => !v)}
           onToggleSoloCoach={() =>
             setIsSoloCoachOpen((open) => {
               const next = !open;
-              if (next && !state.display.showColorTargets) {
-                handleUpdateDisplay({ showColorTargets: true });
+              if (next) {
+                trackFeatureUse("play.solo_coach");
+                if (!state.display.showColorTargets) {
+                  handleUpdateDisplay({ showColorTargets: true });
+                }
               }
               return next;
             })
@@ -1338,7 +1341,7 @@ export function ScalePlayerView({
             display={state.display}
             bpm={state.bpm}
             isBackingPlaying={
-              audio.isProgressionPlaying || audio.isBeatPlaying || isRiffPlaying
+              audio.isProgressionPlaying || audio.isBeatPlaying
             }
             onUpdateDisplay={handleUpdateDisplay}
             onHearColorResolution={handleHearColorResolution}
@@ -1359,7 +1362,8 @@ export function ScalePlayerView({
             onSelectFilter={(
               nextView: FretboardViewMode,
               nextVisibleDegrees: ScaleDegree[] | null,
-            ) =>
+            ) => {
+              trackFeatureUse("play.degree_filter");
               setState((prev) => ({
                 ...prev,
                 fretboardView: nextView,
@@ -1367,8 +1371,8 @@ export function ScalePlayerView({
                   ...prev.display,
                   visibleDegrees: nextVisibleDegrees,
                 },
-              }))
-            }
+              }));
+            }}
             onSelectDegreeReference={(degreeReference) =>
               handleUpdateDisplay({ degreeReference })
             }
@@ -1392,7 +1396,6 @@ export function ScalePlayerView({
               hearingMidi: audio.hearingMidi,
               hearingCell: audio.hearingCell,
               flashedMidi: audio.flashedMidi,
-              activeRiffHighlight,
               onToggleNeckLock: () =>
                 setState((prev) => ({ ...prev, neckLocked: !prev.neckLocked })),
               onPlayFretNote: audio.triggerFretNote,
@@ -1415,29 +1418,6 @@ export function ScalePlayerView({
             );
           })()}
 
-        {/* Pedal-Point Riff Builder + Diatonic 3rd Harmonizer + 1-Finger Barres */}
-        {isRiffLabOpen && (
-          <RiffSandboxPanel
-            riffLab={state.riffLab}
-            rootPc={state.rootPc}
-            activeScale={activeFretboardScale}
-            tuning={state.tuning}
-            maxFrets={state.display.fretCount}
-            bpm={state.bpm}
-            isPlaying={isRiffPlaying}
-            activeHighlight={activeRiffHighlight}
-            activeProgressionId={state.activeProgressionId}
-            onUpdateRiffLab={handleUpdateRiffLab}
-            onTogglePlay={handleToggleRiffPlay}
-            onPreviewStep={handlePreviewRiffStep}
-            onSelectDropABarrePreset={handleSelectDropABarrePreset}
-            onClose={() => {
-              stopRiffSequencer();
-              setIsRiffLabOpen(false);
-            }}
-          />
-        )}
-
         {/* Bottom Diatonic Chord Pads + Progression / Beat / Voicing Cards */}
         {activeChord && (
           <ChordDeck
@@ -1458,22 +1438,32 @@ export function ScalePlayerView({
             isBeatPlaying={audio.isBeatPlaying}
             activeBeatInBar={audio.activeBeatInBar}
             showStartTip={state.display.showTips && !state.hasDismissedStartTip}
-            onSelectChordPad={(chord) => {
-              stopRiffSequencer();
-              handleSelectChordPad(chord);
-            }}
+            onSelectChordPad={handleSelectChordPad}
             onToggleProgression={() => {
-              stopRiffSequencer();
+              if (!audio.isProgressionPlaying) {
+                trackFeatureUse("play.chord_deck");
+              }
               audio.toggleProgression();
             }}
-            onOpenProgressionDrawer={() => setIsProgressionDrawerOpen(true)}
+            onOpenProgressionDrawer={() => {
+              trackFeatureUse("play.chord_deck");
+              setIsProgressionDrawerOpen(true);
+            }}
             onToggleBeat={() => {
-              stopRiffSequencer();
+              if (!audio.isBeatPlaying) {
+                trackFeatureUse("play.beat_groove");
+              }
               audio.toggleBeat();
             }}
-            onOpenBeatPopover={() => setIsBeatPopoverOpen(true)}
+            onOpenBeatPopover={() => {
+              trackFeatureUse("play.beat_groove");
+              setIsBeatPopoverOpen(true);
+            }}
             onCycleVoicing={handleCycleVoicing}
-            onOpenVoicingPopover={() => setIsVoicingPopoverOpen(true)}
+            onOpenVoicingPopover={() => {
+              trackFeatureUse("play.chord_deck");
+              setIsVoicingPopoverOpen(true);
+            }}
           />
         )}
 
@@ -1489,7 +1479,10 @@ export function ScalePlayerView({
           </button>
           <button
             type="button"
-            onClick={() => setIsMixerOpen(true)}
+            onClick={() => {
+              trackFeatureUse("play.mixer");
+              setIsMixerOpen(true);
+            }}
             className="inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 text-xs font-medium text-zinc-200 touch-manipulation"
           >
             <Sliders className="h-4 w-4 text-amber-400" aria-hidden="true" />
@@ -1535,9 +1528,10 @@ export function ScalePlayerView({
         progressionName={progressionName}
         compatibleScales={compatibleScales}
         onClose={() => setIsJamDialogOpen(false)}
-        onSelectJamScale={(jamScaleId) =>
-          setState((prev) => ({ ...prev, jamScaleId }))
-        }
+        onSelectJamScale={(jamScaleId) => {
+          trackFeatureUse("play.jam_scales");
+          setState((prev) => ({ ...prev, jamScaleId }));
+        }}
       />
 
       <ProgressionDrawer
@@ -1549,14 +1543,16 @@ export function ScalePlayerView({
         customProgressions={state.customProgressions}
         activeProgressionId={state.activeProgressionId}
         onClose={() => setIsProgressionDrawerOpen(false)}
-        onSelectProgression={(id) =>
-          setState((prev) => ({ ...prev, activeProgressionId: id }))
-        }
+        onSelectProgression={(id) => {
+          trackFeatureUse("play.chord_deck");
+          setState((prev) => ({ ...prev, activeProgressionId: id }));
+        }}
         onSelectDropABarrePreset={(preset) =>
           handleSelectDropABarrePreset(preset, false)
         }
         onSelectAuto={handleSelectAuto}
         onNewCustom={() => {
+          trackFeatureUse("play.custom_progression");
           setIsProgressionDrawerOpen(false);
           setEditingCustomProg(
             createBlankCustomProgression(state.timeSignature),

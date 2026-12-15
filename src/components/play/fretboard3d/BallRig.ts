@@ -37,7 +37,6 @@ const VOICE_COLORS: Record<TimelineVoice, { ball: number; light: number }> = {
   lead: { ball: 0xfbbf24, light: 0xffc94d },
   harmony: { ball: 0xe879f9, light: 0xf0abfc },
 };
-const RIFF_LEAD_COLOR = { ball: 0x22d3ee, light: 0x67e8f9 };
 
 interface Ripple {
   mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -130,11 +129,11 @@ class VoiceBall {
     this.trail.forEach((s) => (s.visible = visible));
   }
 
-  private setColors(source: string | null): void {
-    const key = this.voice === "lead" && source === "riff" ? "riff" : this.voice;
+  private setColors(_source: string | null): void {
+    const key = this.voice;
     if (key === this.colorKey) return;
     this.colorKey = key;
-    const c = key === "riff" ? RIFF_LEAD_COLOR : VOICE_COLORS[this.voice];
+    const c = VOICE_COLORS[this.voice];
     this.ball.material.color.setHex(c.ball);
     this.ball.material.emissive.setHex(c.ball);
     this.halo.material.color.setHex(c.light);

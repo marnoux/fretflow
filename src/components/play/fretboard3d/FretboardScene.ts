@@ -985,7 +985,6 @@ export class FretboardScene {
       hearingMidi: null,
       hearingCell: null,
       flashedMidi: null,
-      activeRiffHighlight: null,
       hoveredCell: null,
     };
 
@@ -1007,21 +1006,7 @@ export class FretboardScene {
       let scale = 1;
       let glowColor: string | null = null;
 
-      const label = cell.fret === 0 ? cell.label : String(cell.fret);
-      if (hl.isRiffLead || hl.isRiffHarmony) {
-        const c = hl.isRiffLead ? HIGHLIGHT_COLORS.riffLead : HIGHLIGHT_COLORS.riffHarmony;
-        visual = {
-          border: c.border,
-          fill: solidFillOnWood(c.fill, c.border),
-          text: "#ffffff",
-          borderWidth: 2.5,
-          shape: cell.shape,
-          label,
-          ring: hl.isRiffLead ? "#67e8f9" : "#f0abfc",
-        };
-        scale = 1.14;
-        glowColor = c.border;
-      } else if (cell.style) {
+      if (cell.style) {
         if (hl.isGlowing) {
           visual = {
             border: HIGHLIGHT_COLORS.glow.border,

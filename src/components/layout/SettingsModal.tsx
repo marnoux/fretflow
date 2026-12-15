@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
+  BarChart3,
   CheckCircle2,
   Cloud,
   CloudAlert,
@@ -11,6 +12,7 @@ import {
   Play,
   RefreshCw,
   Share,
+  SlidersHorizontal,
   Smartphone,
   Square,
   Upload,
@@ -18,7 +20,9 @@ import {
   X,
 } from "lucide-react";
 import type { UserPreferences } from "../../types/practice";
+import type { FeatureUsageState } from "../../types/featureUsage";
 import type { SyncStatus } from "../../context/PracticeContext";
+import { FEATURE_CATALOG, classifyFeatureUsage } from "../../utils/featureUsage";
 import {
   getVoiceCacheStatus,
   preloadAllVoiceClips,
@@ -27,10 +31,12 @@ import {
   unlockVoiceCoach,
   type VoiceCacheStatus,
 } from "../../utils/voiceCoach";
+import { FeatureUsagePanel } from "./FeatureUsagePanel";
 
 interface SettingsModalProps {
   isOpen: boolean;
   preferences: UserPreferences;
+  featureUsage: FeatureUsageState;
   canPromptInstall: boolean;
   showIosTip: boolean;
   isStandalone: boolean;
@@ -39,6 +45,7 @@ interface SettingsModalProps {
   syncStatus: SyncStatus;
   onClose: () => void;
   onUpdatePreferences: (partial: Partial<UserPreferences>) => void;
+  onResetFeatureUsage: () => void;
   onExportJson: () => string;
   onImportJson: (jsonText: string) => { ok: boolean; message: string };
   onPromptInstall: () => void;
@@ -60,6 +67,7 @@ const REPS_OPTIONS = [2, 3, 4, 5] as const;
 export function SettingsModal({
   isOpen,
   preferences,
+  featureUsage,
   canPromptInstall,
   showIosTip,
   isStandalone,
@@ -68,6 +76,7 @@ export function SettingsModal({
   syncStatus,
   onClose,
   onUpdatePreferences,
+  onResetFeatureUsage,
   onExportJson,
   onImportJson,
   onPromptInstall,
@@ -75,6 +84,9 @@ export function SettingsModal({
   onLogout,
 }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [activeTab, setActiveTab] = useState<"preferences" | "usage">(
+    "preferences",
+  );
   const [importStatus, setImportStatus] = useState<{
     ok: boolean;
     message: string;
@@ -179,6 +191,14 @@ export function SettingsModal({
     }
   };
 
+  const unusedCount = FEATURE_CATALOG.reduce(
+    (acc, def) =>
+      classifyFeatureUsage(featureUsage.features[def.id]) === "unused"
+        ? acc + 1
+        : acc,
+    0,
+  );
+
   return (
     <div
       role="dialog"
@@ -191,13 +211,17 @@ export function SettingsModal({
         }
       }}
     >
-      <div className="w-full max-w-lg rounded-t-2xl sm:rounded-2xl border border-zinc-800 bg-zinc-900 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl max-h-[88dvh] overflow-y-auto animate-slide-up">
+      <div
+        className={`w-full rounded-t-2xl sm:rounded-2xl border border-zinc-800 bg-zinc-900 p-5 sm:p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl max-h-[88dvh] overflow-y-auto animate-slide-up transition-[max-width] ${
+          activeTab === "usage" ? "max-w-2xl" : "max-w-lg"
+        }`}
+      >
         <div className="flex items-center justify-between gap-2">
           <h2
             id="settings-modal-title"
             className="text-base font-semibold text-zinc-100"
           >
-            Practice Preferences &amp; Backup
+            Settings &amp; Feature Audit
           </h2>
           <button
             id="btn-close-settings"
@@ -210,6 +234,55 @@ export function SettingsModal({
           </button>
         </div>
 
+        {/* Settings Sub-Tabs: Preferences | Feature Usage */}
+        <div
+          role="tablist"
+          aria-label="Settings sections"
+          className="mt-4 grid grid-cols-2 gap-1 rounded-xl border border-zinc-800 bg-zinc-950/90 p-1"
+        >
+          <button
+            id="settings-tab-preferences"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "preferences"}
+            onClick={() => setActiveTab("preferences")}
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors touch-manipulation ${
+              activeTab === "preferences"
+                ? "bg-zinc-800 text-zinc-100 shadow-sm"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Preferences</span>
+          </button>
+          <button
+            id="settings-tab-usage"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "usage"}
+            onClick={() => setActiveTab("usage")}
+            className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-colors touch-manipulation ${
+              activeTab === "usage"
+                ? "bg-zinc-800 text-teal-200 shadow-sm"
+                : "text-zinc-400 hover:text-zinc-200"
+            }`}
+          >
+            <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Feature Usage</span>
+            <span className="rounded-md bg-zinc-900/90 px-1.5 py-0.5 font-mono text-[10px] text-zinc-400 tabular-nums">
+              {unusedCount} unused
+            </span>
+          </button>
+        </div>
+
+        {activeTab === "usage" ? (
+          <div className="mt-5">
+            <FeatureUsagePanel
+              featureUsage={featureUsage}
+              onReset={onResetFeatureUsage}
+            />
+          </div>
+        ) : (
         <div className="mt-5 space-y-5">
           {/* Account & PocketBase Sync */}
           <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
@@ -636,6 +709,7 @@ export function SettingsModal({
             </div>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

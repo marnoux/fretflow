@@ -22,6 +22,7 @@ import type {
   CircleOfFifthsSettings,
 } from "../../types/earTrainer";
 import { usePractice } from "../../context/PracticeContext";
+import { useActiveFeatureDwell } from "../../hooks/useFeatureTracking";
 import { createDefaultCircleOfFifthsState } from "../../utils/earTrainerDefaults";
 import {
   ORDER_OF_FLATS,
@@ -147,12 +148,19 @@ export function CircleOfFifthsTrainerView({
   onAudioActiveChange,
   onLogTrainingSession,
 }: CircleOfFifthsTrainerViewProps) {
-  const { earTrainerState, setEarTrainerState } = usePractice();
+  const { earTrainerState, setEarTrainerState, trackFeatureUse } = usePractice();
   const persisted =
     earTrainerState.circleOfFifths ?? createDefaultCircleOfFifthsState();
   const settings = persisted.settings;
 
   const [isRunning, setIsRunning] = useState(false);
+
+  useActiveFeatureDwell(
+    isRunning
+      ? ["train.circle_of_fifths", "train.circle_pocket"]
+      : ["train.circle_of_fifths"],
+    { active: isActive, keepAlive: isRunning },
+  );
   const [phase, setPhase] = useState<PocketPhase>("idle");
   const [thinkProgress, setThinkProgress] = useState(0);
   const [currentPrompt, setCurrentPrompt] = useState<CirclePromptItem | null>(
@@ -379,6 +387,8 @@ export function CircleOfFifthsTrainerView({
 
     runningRef.current = true;
     sessionStartRef.current = Date.now();
+    trackFeatureUse("train.circle_pocket");
+    trackFeatureUse("train.circle_of_fifths");
     setLoggedToPractice(false);
     setInspectedSig(null);
     setIsRunning(true);
@@ -402,7 +412,7 @@ export function CircleOfFifthsTrainerView({
     });
 
     runNextPrompt();
-  }, [onAudioActiveChange, runNextPrompt, stopSession]);
+  }, [onAudioActiveChange, runNextPrompt, stopSession, trackFeatureUse]);
 
   const toggleSession = useCallback(() => {
     if (runningRef.current) {
