@@ -160,6 +160,24 @@ export interface CircleOfFifthsPersistedState {
   promptsHeard: number;
 }
 
+export type MetalPocketBucketId = "power" | "tension" | "melody" | "connectors";
+export type MetalPocketBacking = "chug" | "drone" | "root-note";
+export type MetalPocketVoiceMode = "kokoro" | "full-tts" | "off";
+
+export interface MetalPocketSettings {
+  buckets: MetalPocketBucketId[];
+  backing: MetalPocketBacking;
+  thinkSeconds: number; // 2..6
+  voiceMode: MetalPocketVoiceMode;
+  speakNoteName: boolean;
+  replayAndResolve: boolean;
+}
+
+export interface MetalPocketPersistedState {
+  settings: MetalPocketSettings;
+  promptsHeard: number;
+}
+
 export interface EarTrainerPersistedState {
   schemaVersion: 1;
   settings: EarTrainerSettings;
@@ -179,4 +197,6 @@ export interface EarTrainerPersistedState {
   commute?: CommutePersistedState;
   /** Hands-free Circle of Fifths Pocket Trainer settings & progress */
   circleOfFifths?: CircleOfFifthsPersistedState;
+  /** Hands-free Open-A Metal Sandbox Pocket Mode settings & progress */
+  metalPocket?: MetalPocketPersistedState;
 }

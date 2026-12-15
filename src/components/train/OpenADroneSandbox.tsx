@@ -30,6 +30,8 @@ import {
   type RiffRouletteChallenge,
 } from "../../utils/metalEarBuckets";
 
+import { OpenAMetalPocketPanel } from "./OpenAMetalPocketPanel";
+
 const INLAY_FRETS_12 = new Set([3, 5, 7, 9, 12]);
 
 type BackingMode = "off" | "drone" | "chug";
@@ -38,9 +40,16 @@ interface OpenADroneSandboxProps {
   settings: EarTrainerSettings;
   audioEngine: EarTrainerAudioEngine;
   isActive: boolean;
+  globalMasterVolume: number;
+  disableShortcuts: boolean;
   onUpdateSettings: (patch: Partial<EarTrainerSettings>) => void;
   onOpenSettings: () => void;
   onAudioRunningChange: (running: boolean) => void;
+  onLogToPractice?: (payload: {
+    section: string;
+    durationSeconds: number;
+    note?: string;
+  }) => void;
   onExit: () => void;
 }
 
@@ -48,9 +57,12 @@ export function OpenADroneSandbox({
   settings,
   audioEngine,
   isActive,
+  globalMasterVolume,
+  disableShortcuts,
   onUpdateSettings,
   onOpenSettings,
   onAudioRunningChange,
+  onLogToPractice,
   onExit,
 }: OpenADroneSandboxProps) {
   // Default anchor to A (PitchClass 9) when opening the Open-A Sandbox, user can change freely
@@ -58,6 +70,10 @@ export function OpenADroneSandbox({
   const [backingMode, setBackingMode] = useState<BackingMode>("off");
   const [chugBpm, setChugBpm] = useState<number>(126);
   const [register, setRegister] = useState<"mid-5th" | "low-7th">("mid-5th");
+  const [sandboxView, setSandboxView] = useState<"explore" | "pocket">(
+    "explore",
+  );
+  const [isPocketRunning, setIsPocketRunning] = useState(false);
   const [bucketFilter, setBucketFilter] = useState<MetalBucketId | "all">("all");
 
   // Active inspected & flashing fret state
@@ -88,6 +104,8 @@ export function OpenADroneSandbox({
 
   // Sync backing audio (Distorted Open-A Drone or Palm-Muted Chug Pulse)
   useEffect(() => {
+    // Pocket Mode manages its own drone/chug; leave audio alone while it is shown.
+    if (sandboxView === "pocket") return;
     if (!isActive || backingMode === "off") {
       audioEngine.stopDrone(0.18);
       audioEngine.stopChugPulse();
@@ -105,14 +123,45 @@ export function OpenADroneSandbox({
     audioEngine.startChugPulse(rootPc, chugBpm, (idx) => {
       setChugPulseBeat(idx % 4);
     });
-  }, [audioEngine, backingMode, chugBpm, isActive, rootPc, settings.tuning]);
+  }, [
+    audioEngine,
+    backingMode,
+    chugBpm,
+    isActive,
+    rootPc,
+    sandboxView,
+    settings.tuning,
+  ]);
 
   // Report wake-lock audio activity
   useEffect(() => {
     onAudioRunningChange(
-      isActive && (backingMode !== "off" || isPlayingRoulette),
+      isActive &&
+        (backingMode !== "off" || isPlayingRoulette || isPocketRunning),
     );
-  }, [backingMode, isActive, isPlayingRoulette, onAudioRunningChange]);
+  }, [
+    backingMode,
+    isActive,
+    isPlayingRoulette,
+    isPocketRunning,
+    onAudioRunningChange,
+  ]);
+
+  const handleEnterPocket = useCallback(() => {
+    // Silence anything the explore view had running before Pocket takes over.
+    audioEngine.stopChugPulse();
+    audioEngine.stopDrone(0.1);
+    audioEngine.stopActiveNotes();
+    setBackingMode("off");
+    setIsPlayingRoulette(false);
+    setActiveRouletteEventIdx(null);
+    setFlashingFret(null);
+    setSandboxView("pocket");
+  }, [audioEngine]);
+
+  useEffect(() => {
+    if (sandboxView === "explore") setIsPocketRunning(false);
+  }, [sandboxView]);
 
   // Clean up on unmount
   useEffect(() => {
@@ -304,7 +353,9 @@ export function OpenADroneSandbox({
               </span>
             </div>
             <p className="text-[11px] text-zinc-400">
-              Hear all 4 Emotional Buckets over a distorted Open {keyMeta.label} drone or chug
+              {sandboxView === "pocket"
+                ? `Background interval quiz over Open ${keyMeta.label}`
+                : `Hear all 4 Emotional Buckets over a distorted Open ${keyMeta.label} drone or chug`}
             </p>
           </div>
         </div>
@@ -376,6 +427,42 @@ export function OpenADroneSandbox({
         </div>
       </div>
 
+      {/* View toggle: Explore vs background Pocket Mode */}
+      <div
+        role="group"
+        aria-label="Sandbox view"
+        className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900 p-1"
+      >
+        <button
+          id="btn-sandbox-view-explore"
+          type="button"
+          onClick={() => setSandboxView("explore")}
+          aria-pressed={sandboxView === "explore"}
+          className={`h-8 rounded-lg px-3 text-xs font-semibold transition-colors touch-manipulation ${
+            sandboxView === "explore"
+              ? "bg-zinc-800 text-zinc-100"
+              : "text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          Explore
+        </button>
+        <button
+          id="btn-sandbox-view-pocket"
+          type="button"
+          onClick={handleEnterPocket}
+          aria-pressed={sandboxView === "pocket"}
+          className={`h-8 rounded-lg px-3 text-xs font-semibold transition-colors touch-manipulation ${
+            sandboxView === "pocket"
+              ? "bg-amber-400/20 text-amber-200 ring-1 ring-amber-400/50"
+              : "text-zinc-400 hover:text-zinc-200"
+          }`}
+        >
+          Pocket Mode
+        </button>
+      </div>
+
+      {sandboxView === "explore" ? (
+        <>
       {/* Distorted Open-A Backing & Bucket Filter Bar */}
       <section className="rounded-3xl border border-zinc-800/90 bg-zinc-950 p-4 sm:p-5 space-y-4 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -824,6 +911,21 @@ export function OpenADroneSandbox({
           </div>
         </div>
       </section>
+        </>
+      ) : (
+        <OpenAMetalPocketPanel
+          rootPc={rootPc}
+          register={register}
+          tuning={settings.tuning}
+          noteVolume={settings.noteVolume}
+          globalMasterVolume={globalMasterVolume}
+          audioEngine={audioEngine}
+          isActive={isActive}
+          disableShortcuts={disableShortcuts}
+          onRunningChange={setIsPocketRunning}
+          onLogToPractice={onLogToPractice}
+        />
+      )}
     </div>
   );
 }

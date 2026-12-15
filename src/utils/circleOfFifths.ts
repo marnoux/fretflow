@@ -5,10 +5,7 @@ import type {
 } from "../types/earTrainer";
 import type { PitchClass } from "../types/scalePlayer";
 import { createAudioContext } from "./audioSynth";
-import {
-  buildSilentWavDataUri,
-  unlockAudioContext,
-} from "./iosAudioSession";
+import { unlockAudioContext } from "./iosAudioSession";
 import { midiToFrequency } from "./tunings";
 import type { VoiceClipId } from "./voiceCoach";
 
@@ -817,104 +814,4 @@ export function playCircleChordCue(
   }, 1250);
 }
 
-/**
- * Lightweight looping silent `<audio>` bridge + MediaSession controller used ONLY
- * while Circle of Fifths Pocket Mode is running. Keeps mobile browser audio
- * active across the 2–6s silent think pause when the phone is in a pocket, and
- * lets Bluetooth headphone play/pause & next-track buttons control the session.
- */
-export class PocketMediaKeepalive {
-  private audioEl: HTMLAudioElement | null = null;
-  private isActive = false;
-
-  start(handlers: {
-    subtitle: string;
-    onPlay: () => void;
-    onPause: () => void;
-    onNext: () => void;
-  }): void {
-    if (typeof document === "undefined") return;
-    this.isActive = true;
-
-    if (!this.audioEl) {
-      const el = document.createElement("audio");
-      el.loop = true;
-      el.preload = "auto";
-      el.setAttribute("playsinline", "");
-      el.setAttribute("webkit-playsinline", "");
-      el.src = buildSilentWavDataUri();
-      this.audioEl = el;
-    }
-
-    try {
-      const promise = this.audioEl.play();
-      if (promise && typeof promise.catch === "function") {
-        void promise.catch(() => {
-          // Ignore autoplay rejection if triggered outside user gesture
-        });
-      }
-    } catch {
-      // ignore
-    }
-
-    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
-      try {
-        const ms = navigator.mediaSession;
-        if (typeof MediaMetadata !== "undefined") {
-          ms.metadata = new MediaMetadata({
-            title: "Circle of Fifths · Pocket Mode",
-            artist: "FretFlow",
-            album: handlers.subtitle,
-          });
-        }
-        ms.playbackState = "playing";
-        ms.setActionHandler("play", () => handlers.onPlay());
-        ms.setActionHandler("pause", () => handlers.onPause());
-        ms.setActionHandler("stop", () => handlers.onPause());
-        ms.setActionHandler("nexttrack", () => handlers.onNext());
-      } catch {
-        // MediaSession action unsupported on this platform
-      }
-    }
-  }
-
-  updateSubtitle(subtitle: string): void {
-    if (!this.isActive) return;
-    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
-      try {
-        if (typeof MediaMetadata !== "undefined") {
-          navigator.mediaSession.metadata = new MediaMetadata({
-            title: "Circle of Fifths · Pocket Mode",
-            artist: "FretFlow",
-            album: subtitle,
-          });
-        }
-      } catch {
-        // ignore
-      }
-    }
-  }
-
-  stop(): void {
-    this.isActive = false;
-    if (this.audioEl && !this.audioEl.paused) {
-      try {
-        this.audioEl.pause();
-      } catch {
-        // ignore
-      }
-    }
-    if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
-      try {
-        const ms = navigator.mediaSession;
-        ms.playbackState = "none";
-        ms.setActionHandler("play", null);
-        ms.setActionHandler("pause", null);
-        ms.setActionHandler("stop", null);
-        ms.setActionHandler("nexttrack", null);
-      } catch {
-        // ignore
-      }
-    }
-  }
-}
+export { PocketMediaKeepalive } from "./pocketMediaKeepalive";

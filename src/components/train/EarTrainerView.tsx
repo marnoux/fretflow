@@ -418,6 +418,9 @@ export function EarTrainerView({
           settings={state.settings}
           audioEngine={audioEngine}
           isActive={isActive}
+          globalMasterVolume={globalMasterVolume}
+          disableShortcuts={disableShortcuts || isSettingsModalOpen}
+          onLogToPractice={onLogEarTrainingSession}
           onUpdateSettings={handleUpdateSettings}
           onOpenSettings={() => setIsSettingsModalOpen(true)}
           onAudioRunningChange={handleAudioRunningChange}

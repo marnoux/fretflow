@@ -175,6 +175,12 @@ export const FEATURE_CATALOG: readonly FeatureDefinition[] = [
     description: "Distorted Open-A drone, 4 emotional buckets & Riff Roulette",
   },
   {
+    id: "train.ear_metal_pocket",
+    label: "Open-A Metal · Pocket Mode",
+    workspace: "train",
+    description: "Background hands-free Open-A interval ear training with spoken reveal",
+  },
+  {
     id: "train.note_drill",
     label: "Note Trainer · Drill",
     workspace: "train",
