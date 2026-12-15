@@ -29,6 +29,10 @@ export type WorkerResponse =
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 let tracker: BeatThis | null = null;
 let chordSession: ort.InferenceSession | null = null;
+/** CPU copy of the chord network, made when a WebGPU window fails the output check */
+let chordFallback: ort.InferenceSession | null = null;
+let chordModelUrl = "";
+let chordProvider: Provider = "wasm";
 
 function post(message: WorkerResponse) {
   scope.postMessage(message);
@@ -42,6 +46,10 @@ function memoryMb(): number | null {
 async function load(req: Extract<WorkerRequest, { type: "load" }>) {
   await tracker?.dispose();
   await chordSession?.release();
+  await chordFallback?.release();
+  chordFallback = null;
+  chordModelUrl = req.chordModelUrl;
+  chordProvider = req.provider;
   const t0 = performance.now();
   tracker = await createBeatThis({ modelUrl: req.beatModelUrl, executionProvider: req.provider });
   const t1 = performance.now();
@@ -60,16 +68,32 @@ async function load(req: Extract<WorkerRequest, { type: "load" }>) {
   });
 }
 
-async function runChords(cqt: Float32Array, frames: number): Promise<ChordHeads> {
-  if (!chordSession) throw new Error("Chord model not loaded.");
+async function runSession(
+  session: ort.InferenceSession,
+  cqt: Float32Array,
+  frames: number,
+): Promise<ChordHeads> {
   const input = new ort.Tensor("float32", cqt, [1, frames, CQT_BINS]);
-  const out = await chordSession.run({ cqt: input });
+  const out = await session.run({ cqt: input });
   const heads = { frames } as ChordHeads;
   for (const name of Object.keys(HEAD_SIZES) as HeadName[]) {
     heads[name] = out[name].data as Float32Array;
   }
   input.dispose();
   return heads;
+}
+
+async function runChords(cqt: Float32Array, frames: number): Promise<ChordHeads> {
+  if (!chordSession) throw new Error("Chord model not loaded.");
+  return runSession(chordSession, cqt, frames);
+}
+
+async function runChordsOnCpu(cqt: Float32Array, frames: number): Promise<ChordHeads> {
+  chordFallback ??= await ort.InferenceSession.create(chordModelUrl, {
+    executionProviders: ["wasm"],
+    graphOptimizationLevel: "all",
+  });
+  return runSession(chordFallback, cqt, frames);
 }
 
 scope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
@@ -91,6 +115,7 @@ scope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         };
       },
       runChords,
+      runChordsFallback: chordProvider === "webgpu" ? runChordsOnCpu : undefined,
       onStage: (stage, detail) => post({ type: "stage", stage, detail }),
     });
     post({ type: "result", analysis, memoryMb: memoryMb() });

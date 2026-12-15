@@ -219,6 +219,22 @@ chord model, and about 1½–2 minutes with the full beat model and the 5-model
 average. The per-minute figures run high on these ~30 s test songs because the
 beat model works in 30 s windows.
 
+**First real song** (4½-minute track, desktop Chrome on Windows, WebGPU):
+
+- Beats took 3.2 s for the whole song on WebGPU, against about 40 s on the
+  CPU in the cloud test browser.
+- Every bar came out "no chord". Above roughly 8,000 frames (about 3 minutes
+  of song), the chord network on WebGPU returns valid-looking probabilities
+  that say "no chord" almost everywhere. This reproduces on Chrome's software
+  GPU: 11,887 frames fail, while 3,840 and 7,680 frames match the CPU exactly.
+  The fix runs the network in ~70 s windows with ~9 s of context each side.
+  That was as accurate or better on the test songs (5-model average 97.8 % vs
+  96.1 % on a 4½-minute file) and keeps buffers small on phones. Windows whose
+  output fails a check are rerun on the CPU. The decoder can no longer be
+  derailed by an invalid value.
+- The meter came out as a patchwork (bars of 3+1, runs of 2/4). The meter
+  check uses chord changes, which were all missing, so this needs a rerun.
+
 Still to check on real phones: iPhone and Android timings with WebGPU and with
 CPU, memory, Spotify oEmbed, tab-audio capture on desktop, and the `.mid` in
 REAPER.

@@ -32,6 +32,14 @@ const BEAT_PENALTIES = vocabularyJson.penalties.beat; // downbeat, mid-bar, othe
 export const CHORD_LABELS: readonly string[] = VOCAB.map((row) => row[0]);
 
 /** Per-frame log-likelihood of every vocabulary chord (frames × 301) */
+/** log(1e-12): stands in for zero, NaN and other values that aren't probabilities */
+const LOG_FLOOR = Math.log(1e-12);
+
+/** Log that can't poison the Viterbi: one NaN would otherwise turn every later frame to "no chord" */
+function safeLog(p: number): number {
+  return p > 1e-12 ? Math.log(p) : LOG_FLOOR;
+}
+
 export function chordObservations(heads: ChordHeads): Float32Array {
   const T = heads.frames;
   const V = VOCAB.length;
@@ -46,12 +54,12 @@ export function chordObservations(heads: ChordHeads): Float32Array {
   for (let t = 0; t < T; t++) {
     for (let v = 0; v < V; v++) {
       const idx = VOCAB_INDEX[v];
-      let lp = Math.log(heads.triad[t * HEAD_SIZES.triad + idx[0]]);
+      let lp = safeLog(heads.triad[t * HEAD_SIZES.triad + idx[0]]);
       const bass = idx[1] + 1; // upstream "bass adjust": -1 (none) → 0
-      if (bass >= 0) lp += Math.log(heads.bass[t * HEAD_SIZES.bass + bass]);
+      if (bass >= 0) lp += safeLog(heads.bass[t * HEAD_SIZES.bass + bass]);
       for (let i = 0; i < 4; i++) {
         const s = idx[2 + i];
-        if (s >= 0) lp += Math.log(suffixHeads[i][t * suffixSizes[i] + s]);
+        if (s >= 0) lp += safeLog(suffixHeads[i][t * suffixSizes[i] + s]);
       }
       obs[t * V + v] = lp;
     }

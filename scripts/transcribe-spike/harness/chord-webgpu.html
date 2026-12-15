@@ -1,0 +1,31 @@
+<!doctype html>
+<!--
+  Runs the chord network once over a whole song (no windows) with a chosen
+  execution provider and summarises each head, to compare WebGPU with the CPU.
+  Served by the Vite dev server; driven by chord-webgpu.cjs.
+-->
+<html><body><script type="module">
+import * as ort from "onnxruntime-web/webgpu";
+import { computeCqt, estimateTuning } from "/src/utils/transcribe/cqt.ts";
+window.runTest = async (url, model, providers, maxFrames) => {
+  const buf = await (await fetch(url)).arrayBuffer();
+  const audio = await new OfflineAudioContext(1, 1, 22050).decodeAudioData(buf);
+  const mono = audio.getChannelData(0);
+  const cqt = computeCqt(mono, { tuning: estimateTuning(mono, 22050, 12) * 3 });
+  const frames = Math.min(cqt.frames, maxFrames || cqt.frames);
+  const session = await ort.InferenceSession.create(model, { executionProviders: providers, graphOptimizationLevel: "all" });
+  const t0 = performance.now();
+  const out = await session.run({ cqt: new ort.Tensor("float32", cqt.data.subarray(0, frames * 288), [1, frames, 288]) });
+  const ms = performance.now() - t0;
+  const res = { frames, ms: Math.round(ms) };
+  for (const [name, t] of Object.entries(out)) {
+    const d = t.data; let bad = 0, max = -Infinity, min = Infinity;
+    for (const x of d) { if (!Number.isFinite(x)) bad++; else { if (x > max) max = x; if (x < min) min = x; } }
+    const k = d.length / frames; const arg = new Map();
+    for (let f = 0; f < frames; f += 50) { let b = 0; for (let j = 1; j < k; j++) if (d[f * k + j] > d[f * k + b]) b = j; arg.set(b, (arg.get(b) || 0) + 1); }
+    res[name] = { dims: t.dims, bad, min, max, firstRow: Array.from(d.slice(0, Math.min(k, 6))).map((x) => +x.toFixed(3)), topArgmax: [...arg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4) };
+  }
+  return res;
+};
+window.ready = true;
+</script></body></html>

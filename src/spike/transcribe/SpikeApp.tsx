@@ -315,6 +315,7 @@ export function SpikeApp() {
       `Heap: ${report.memoryMb ?? "n/a"} MB`,
       `Tempo: ${r.mainBpm.toFixed(1)} BPM overall; sections ${r.tempoSections.map((s) => `bars ${s.fromBar}-${s.toBar} ${s.bpm.toFixed(1)}`).join("; ")}`,
       `Time signature: ${r.timeSignature}; sections ${r.meterSections.map((m) => `bars ${m.fromBar}-${m.toBar} ${m.timeSignature}`).join("; ")}`,
+      `Chord check: ${analysis.chordModelCheck.windows} windows, ${analysis.chordModelCheck.fallbackWindows} rerun on CPU, ${analysis.chordModelCheck.badFrames} bad frames`,
       `Meter check: ${analysis.meterCheck ? `grid ${analysis.meterCheck.beatsPerBar}, contrast ${analysis.meterCheck.contrast.toFixed(2)}, regular ${analysis.meterCheck.regularity.toFixed(2)}, steady ${analysis.meterCheck.steadiness.toFixed(2)}${analysis.meterCheck.applied ? ", grid used" : ""}` : "n/a"}`,
       `Key: ${analysis.keys.slice(0, 3).map((k) => `${k.name} (${k.score.toFixed(2)})`).join(", ")}`,
       `Tuning: ${analysis.tuning.cents > 0 ? "+" : ""}${analysis.tuning.cents} cents (A = ${analysis.tuning.referenceHz} Hz)`,

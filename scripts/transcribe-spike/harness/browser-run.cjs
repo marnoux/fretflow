@@ -4,13 +4,19 @@
  * Needs `pnpm build`, the songs copied to dist/spike-songs/ and
  * `pnpm preview --port 4173` running.
  *
- *   node browser-run.cjs SONG_DIR [small|full] [ensemble|single] SONG...
+ *   [ENGINE=webgpu] node browser-run.cjs SONG_DIR [small|full] [ensemble|single] SONG...
  */
 const { chromium } = require("playwright");
 const fs = require("fs");
 const [, , outDir, beatModel = "small", chordModel = "ensemble", ...songs] = process.argv;
 (async () => {
-  const browser = await chromium.launch();
+  // ENGINE=webgpu uses Chromium's software WebGPU adapter (slow, but needs no GPU)
+  const engine = process.env.ENGINE || "wasm";
+  const browser = await chromium.launch(
+    engine === "webgpu"
+      ? { args: ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-webgpu-adapter=swiftshader", "--disable-vulkan-surface"] }
+      : {},
+  );
   const page = await browser.newPage();
   page.on("console", (m) => { if (m.type() === "error") console.log("console:", m.text().slice(0, 300)); });
   page.on("pageerror", (e) => console.log("pageerror:", e.message));
@@ -20,7 +26,7 @@ const [, , outDir, beatModel = "small", chordModel = "ensemble", ...songs] = pro
   const selects = page.locator("select");
   await selects.nth(0).selectOption(beatModel);
   await selects.nth(1).selectOption(chordModel);
-  await selects.nth(2).selectOption("wasm");
+  await selects.nth(2).selectOption(engine);
   for (const song of songs) {
     const t0 = Date.now();
     const report = await page.evaluate((url) => window.__spike.analyzeUrl(url), `/spike-songs/${song}.wav`);

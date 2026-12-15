@@ -20,9 +20,9 @@ import {
   decodeChordPath,
   parseChordLabel,
   pathToSegments,
-  type ChordHeads,
   type ChordSegment,
 } from "./chordDecoder";
+import { runChordModel, type ChordModelCheck, type ChordRunner } from "./chordModel";
 import { CQT_SAMPLE_RATE, computeCqt, estimateTuning } from "./cqt";
 import { estimateKey, type KeyCandidate } from "./key";
 import {
@@ -55,6 +55,7 @@ export interface TranscriptionAnalysis {
   downbeats: number[];
   meterCheck: MeterCheck | null;
   rhythm: RhythmAnalysis;
+  chordModelCheck: ChordModelCheck;
   /** Beat-aware decode (changes only on beats) — used for the bars */
   chordSegments: ChordSegment[];
   /** Upstream default decode (changes anywhere), for comparison */
@@ -72,7 +73,10 @@ export interface AnalysisDeps {
     /** Per-frame downbeat probability at 50 frames per second */
     downbeatActivation?: ArrayLike<number>;
   }>;
-  runChords: (cqt: Float32Array, frames: number) => Promise<ChordHeads>;
+  /** Runs the chord network on one window of CQT frames */
+  runChords: ChordRunner;
+  /** Runs a window again (on the CPU) when runChords returns values that aren't probabilities */
+  runChordsFallback?: ChordRunner;
   onStage?: (stage: AnalysisStage, detail?: { done: number; total: number }) => void;
 }
 
@@ -104,7 +108,12 @@ export async function analyzeAudio(
       onProgress: (done, total) => deps.onStage?.("cqt", { done, total }),
     }),
   );
-  const heads = await timed("chord-model", () => deps.runChords(cqt.data, cqt.frames));
+  const { heads, check: chordModelCheck } = await timed("chord-model", () =>
+    runChordModel(cqt.data, cqt.frames, deps.runChords, {
+      fallback: deps.runChordsFallback,
+      onProgress: (done, total) => deps.onStage?.("chord-model", { done, total }),
+    }),
+  );
 
   const observations = chordObservations(heads);
 
@@ -160,6 +169,7 @@ export async function analyzeAudio(
     downbeats,
     meterCheck,
     rhythm,
+    chordModelCheck,
     chordSegments: segments,
     chordSegmentsFree: freeSegments,
     bars,

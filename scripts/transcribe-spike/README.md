@@ -17,7 +17,7 @@ files in `public/models/`. The app doesn't need any of this to run. See
 | `chords_onnx.py` | Checks that ONNX plus the upstream decoder reproduces `lv_chordia.chord_recognition`, tests the semitone-resolution tuning fix, and dumps the head probabilities |
 | `score_browser.py` | Scores the browser reports against the truth and against `reference.py` |
 | `scoring.py` | Beat F-measure (±70 ms) and chord overlap scores |
-| `harness/` | Node and Playwright harnesses for the TypeScript code |
+| `harness/` | Node and Playwright harnesses for the TypeScript code. `chord-webgpu.cjs` compares the chord network on WebGPU and on the CPU using Chromium's software GPU |
 
 ## Models and where they come from
 
@@ -115,6 +115,16 @@ node scripts/transcribe-spike/harness/browser-run.cjs songs small ensemble five-
 
 ```bash
 (cd scripts/transcribe-spike && python score_browser.py ../../songs small ensemble)
+```
+
+Add `ENGINE=webgpu` in front of `browser-run.cjs` to use Chromium's software
+WebGPU adapter. It needs no GPU but is slow: a 35 s song takes about 7 minutes.
+
+To compare WebGPU with the CPU on one song, start `pnpm dev --port 5199` and
+run this in a second terminal:
+
+```bash
+node scripts/transcribe-spike/harness/chord-webgpu.cjs /songs/pop-120-4-4-C.wav /models/chords-s0.onnx webgpu
 ```
 
 `songs/`, `ckpt/`, `harness-out/` and `.venv/` are scratch folders. Keep them
