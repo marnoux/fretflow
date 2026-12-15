@@ -29,6 +29,7 @@ interface AppShellProps {
   userName: string;
   activeMobileTab: MobileTab;
   todayPracticeSeconds: number;
+  isPracticeRecording: boolean;
   onSelectWorkspaceTab: (tab: MobileTab) => void;
   onPromptInstall: () => void;
   onOpenPracticeStats: () => void;
@@ -65,6 +66,7 @@ export function AppShell({
   userName,
   activeMobileTab,
   todayPracticeSeconds,
+  isPracticeRecording,
   onSelectWorkspaceTab,
   onPromptInstall,
   onOpenPracticeStats,
@@ -246,15 +248,36 @@ export function AppShell({
               id="btn-header-practice-time"
               type="button"
               onClick={onOpenPracticeStats}
-              title="Active practice time today — click for breakdown & feature audit"
-              aria-label={`Practice time today: ${compactTodayTime}. Open practice time and feature usage breakdown.`}
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 sm:px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-teal-400/40 hover:text-teal-200 touch-manipulation"
+              title={
+                isPracticeRecording
+                  ? "Actively logging practice time — click for breakdown & feature audit"
+                  : "Practice time logged today (paused while idle) — click for breakdown & feature audit"
+              }
+              aria-label={`Practice time today: ${compactTodayTime}${isPracticeRecording ? ", actively logging" : ", paused"}. Open practice time and feature usage breakdown.`}
+              className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 sm:px-3 text-xs font-medium transition-colors touch-manipulation ${
+                isPracticeRecording
+                  ? "border-teal-400/40 bg-teal-500/10 text-teal-100 hover:border-teal-300/60"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-teal-400/40 hover:text-teal-200"
+              }`}
             >
-              <Clock
-                className="h-3.5 w-3.5 shrink-0 text-teal-400"
-                aria-hidden="true"
-              />
-              <span className="hidden sm:inline text-zinc-400">Today</span>
+              {isPracticeRecording ? (
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full bg-teal-400 animate-pulse"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Clock
+                  className="h-3.5 w-3.5 shrink-0 text-zinc-400"
+                  aria-hidden="true"
+                />
+              )}
+              <span
+                className={`hidden sm:inline ${
+                  isPracticeRecording ? "text-teal-300/90" : "text-zinc-400"
+                }`}
+              >
+                Today
+              </span>
               <span className="font-mono tabular-nums">{compactTodayTime}</span>
             </button>
 

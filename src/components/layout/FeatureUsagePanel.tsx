@@ -779,10 +779,10 @@ export function FeatureUsagePanel({
       <p className="flex items-start gap-1.5 text-[11px] leading-relaxed text-zinc-500">
         <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-zinc-500" />
         <span>
-          Practice time uses one deduplicated wall-clock timer (never
-          double-counting overlapping tools) and pauses automatically when the
-          tab is hidden or idle for 3+ minutes unless audio, timer, or recording
-          is running. Stats merge and sync across your devices via PocketBase.
+          Practice time logs automatically only while a metronome, timer,
+          scale/chord playback, recorder, or active drill is running (never
+          counting passive open-tab screen time or double-counting overlapping
+          tools). Stats merge and sync across your devices via PocketBase.
         </span>
       </p>
     </div>

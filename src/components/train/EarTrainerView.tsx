@@ -26,7 +26,10 @@ import { createEmptyModeBucket } from "../../utils/earTrainerDefaults";
 import { findPresetById, PATH_PRESETS } from "../../utils/earTrainerPresets";
 import { EarTrainerAudioEngine } from "../../utils/earTrainerAudio";
 import { usePractice } from "../../context/PracticeContext";
-import { useActiveFeatureDwell } from "../../hooks/useFeatureTracking";
+import {
+  signalPracticeActivity,
+  useActiveFeatureDwell,
+} from "../../hooks/useFeatureTracking";
 import type { FeatureId } from "../../types/featureUsage";
 import { ExerciseSessionView } from "./ExerciseSessionView";
 import { OpenADroneSandbox } from "./OpenADroneSandbox";
@@ -286,6 +289,7 @@ export function EarTrainerView({
       semitone: ScaleDegreeSemitone,
       isCorrect: boolean,
     ) => {
+      signalPracticeActivity("train");
       setState((prev) => {
         const bucket = prev.statsByMode[mode];
         const prevDeg = bucket.byDegree[semitone];

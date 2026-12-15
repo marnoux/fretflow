@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, Hand, RotateCcw } from "lucide-react";
+import { signalPracticeActivity } from "../../hooks/useFeatureTracking";
 import {
   FINGER_SHAPE_DRILLS,
   buildFingerTapSequence,
@@ -73,6 +74,7 @@ export function FingerShapeTapper({
   };
 
   const handleFingerDown = (finger: FingerNumber) => {
+    signalPracticeActivity("train");
     const now = performance.now();
     const isExpectingPinky = expectedStep.finger === 4;
     if (isExpectingPinky) {

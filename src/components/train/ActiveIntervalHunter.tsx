@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Volume2,
 } from "lucide-react";
+import { signalPracticeActivity } from "../../hooks/useFeatureTracking";
 import {
   INTERVAL_HUNT_MISSIONS,
   computeMissionProgress,
@@ -52,6 +53,7 @@ export function ActiveIntervalHunter({
   };
 
   const handleIncrement = (targetId: string) => {
+    signalPracticeActivity("train");
     setTallies((prev) => ({
       ...prev,
       [targetId]: (prev[targetId] ?? 0) + 1,
@@ -66,6 +68,7 @@ export function ActiveIntervalHunter({
   };
 
   const handlePlayEarRef = (semitone: number) => {
+    signalPracticeActivity("train");
     // Play Open A2 (MIDI 45) -> target interval -> back to A2 softly for mid-commute ear refresh
     const rootMidi = 45;
     playCommuteGuitarSequence([rootMidi, rootMidi + semitone, rootMidi], {

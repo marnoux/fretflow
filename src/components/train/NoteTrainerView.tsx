@@ -41,7 +41,10 @@ import type {
   NoteTrainerSubView,
 } from "../../types/noteTrainer";
 import { usePractice } from "../../context/PracticeContext";
-import { useActiveFeatureDwell } from "../../hooks/useFeatureTracking";
+import {
+  signalPracticeActivity,
+  useActiveFeatureDwell,
+} from "../../hooks/useFeatureTracking";
 import type { FeatureId } from "../../types/featureUsage";
 import {
   TUNING_PRESETS,
@@ -707,6 +710,7 @@ export function NoteTrainerView({
   // --- Record Hit / Miss & Auto-Advance ---
   const recordAttempt = useCallback(
     (prompt: NotePromptItem, isCorrect: boolean, responseMs?: number) => {
+      signalPracticeActivity("train");
       if (sessionStartedAt === null) {
         setSessionStartedAt(Date.now());
       }

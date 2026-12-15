@@ -8,6 +8,7 @@ import { useRiffRecorder } from "./hooks/useRiffRecorder";
 import { useWakeLock } from "./hooks/useWakeLock";
 import { usePwaInstall } from "./hooks/usePwaInstall";
 import {
+  signalPracticeActivity,
   useActiveFeatureDwell,
   usePracticeClock,
 } from "./hooks/useFeatureTracking";
@@ -440,9 +441,9 @@ function AuthenticatedApp() {
         ? "train"
         : "practice";
 
-  usePracticeClock(activeWorkspace, {
-    active: !isHydrating && (!isSettingsOpen || isPracticeActivityActive),
-    keepAlive: isPracticeActivityActive,
+  const isPracticeRecording = usePracticeClock(activeWorkspace, {
+    isRunning: isPracticeActivityActive,
+    enabled: !isHydrating,
     flushSignal: isSettingsOpen,
   });
 
@@ -497,11 +498,13 @@ function AuthenticatedApp() {
 
   const handleTrackedCleanRep = useCallback(() => {
     trackFeatureUse("practice.bpm_ladder");
+    signalPracticeActivity("practice");
     metronome.recordClean();
   }, [metronome, trackFeatureUse]);
 
   const handleTrackedMissRep = useCallback(() => {
     trackFeatureUse("practice.bpm_ladder");
+    signalPracticeActivity("practice");
     metronome.recordMiss();
   }, [metronome, trackFeatureUse]);
 
@@ -930,6 +933,7 @@ function AuthenticatedApp() {
         userName={user?.name || ""}
         activeMobileTab={activeMobileTab}
         todayPracticeSeconds={todayPracticeSeconds}
+        isPracticeRecording={isPracticeRecording}
         onSelectWorkspaceTab={setActiveMobileTab}
         onPromptInstall={() => void pwa.promptInstall()}
         onOpenPracticeStats={() => {

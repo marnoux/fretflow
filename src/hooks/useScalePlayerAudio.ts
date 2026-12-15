@@ -19,6 +19,7 @@ import {
   audioTimeToTimeline,
   noteTimeline,
 } from "../utils/noteTimeline";
+import { signalPracticeActivity } from "./useFeatureTracking";
 
 /** Timeline sources published by this hook (for the 3D board's ball) */
 const TIMELINE_FRET_SEQ = "fret-seq";
@@ -537,6 +538,7 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
    */
   const triggerChordPad = useCallback(
     (chord: DiatonicChord, options?: { bassOctaveUp?: boolean }) => {
+      signalPracticeActivity("play");
       engineRef.current?.playChord(chord, {
         bassMode: bassModeRef.current,
         scaleRootMidi: scaleRootBassMidi(rootPcRef.current),
@@ -552,6 +554,7 @@ export function useScalePlayerAudio(params: UseScalePlayerAudioParams) {
    * Plays a single clicked fretboard note and briefly flashes its halo.
    */
   const triggerFretNote = useCallback((midi: number) => {
+    signalPracticeActivity("play");
     engineRef.current?.playFretNote(midi, { duration: 1.1 });
     setFlashedMidi(midi);
     if (flashTimerRef.current !== null) {
