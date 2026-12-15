@@ -18,7 +18,7 @@ export type WorkerRequest =
       chordModelUrl: string;
       provider: Provider;
     }
-  | { type: "analyze"; samples: Float32Array };
+  | { type: "analyze"; samples: Float32Array; beatsPerBar?: number };
 
 export type WorkerResponse =
   | { type: "loaded"; ms: { beatModel: number; chordModel: number }; threads: number; chordProviders: string[] }
@@ -117,7 +117,7 @@ scope.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       runChords,
       runChordsFallback: chordProvider === "webgpu" ? runChordsOnCpu : undefined,
       onStage: (stage, detail) => post({ type: "stage", stage, detail }),
-    });
+    }, { beatsPerBar: req.beatsPerBar });
     post({ type: "result", analysis, memoryMb: memoryMb() });
   } catch (error) {
     post({ type: "error", message: error instanceof Error ? error.message : String(error) });

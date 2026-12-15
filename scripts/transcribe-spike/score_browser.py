@@ -50,9 +50,9 @@ if __name__ == "__main__":
         b = score_beats(truth, a["beats"], used_downbeats)
         raw_down = score_beats(truth, a["beats"], a["downbeats"])["downbeatF"]
         check = a.get("meterCheck") or {}
-        check_text = (f"grid {check['beatsPerBar']} c={check['contrast']:.2f} reg={check['regularity']:.2f}"
+        check_text = (f"main {check['beatsPerBar']} c={check['contrast']:.2f} tracker-reg={check['regularity']:.2f}"
                       f" steady={check.get('steadiness', 0):.2f}"
-                      f"{' APPLIED' if check['applied'] else ''}") if check else "-"
+                      f"{' counted, ' + str(check.get('meterChanges')) + ' changes' if check.get('counted') else ''}") if check else "-"
         same_as_py = f_measure(ref[ref_key]["beats"], a["beats"], window=0.02)
         chords_free = score_chords(truth, segs(a["chordSegmentsFree"]))
         chords_beat = score_chords(truth, segs(a["chordSegments"]))

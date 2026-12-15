@@ -118,18 +118,20 @@ export function snapDownbeats(beats: number[], downbeatTimes: number[]): number[
 }
 
 export interface MeterCheck {
-  /** Share of the detected bars (all but the last) with the most common length */
+  /** Share of the tracker's own bars (all but the last) with the most common length */
   regularity: number;
   /** Share of beat intervals within 15 % of the local (9-beat) median */
   steadiness: number;
-  /** Best steady grid by the per-beat downbeat evidence */
+  /** Main time signature: the best steady grid by the downbeat evidence, or the one asked for */
   beatsPerBar: number;
-  /** Index of the first downbeat on that grid */
-  phase: number;
-  /** Mean evidence on the grid's downbeats minus elsewhere */
+  /** Mean evidence on that grid's downbeats minus elsewhere */
   contrast: number;
-  /** True when the steady grid replaced the detected downbeats */
-  applied: boolean;
+  /** True when the bars were counted (not taken from the tracker's downbeats) */
+  counted: boolean;
+  /** True when the time signature was fixed by the caller */
+  forced: boolean;
+  /** Bar-length changes in the counted bars */
+  meterChanges: number;
 }
 
 export function beatSteadiness(beats: number[]): number {
@@ -146,16 +148,91 @@ export function beatSteadiness(beats: number[]): number {
 /** Small preference for common meters; 2 loses to 4 unless clearly better */
 const METER_PRIOR: Record<number, number> = { 2: -0.08, 3: 0.02, 4: 0.05, 5: 0, 6: -0.02, 7: 0 };
 
+/** Bar lengths in beats the bar counter may use */
+const BAR_LENGTHS = [2, 3, 4, 5, 6, 7, 8];
 /**
- * The beat tracker's downbeats are unreliable outside 3 and 4 (a 5/4 song
- * comes out as bars of one to three beats). When the detected bars are
- * irregular, fit one steady grid of 2–7 beats to per-beat downbeat evidence
- * (downbeat activation and chord changes) and use it instead.
+ * Cost of changing bar length, in log-evidence units. A stray 2/4 bar inside
+ * 4/4 costs two changes, so it needs the downbeats of the bars after it to
+ * clearly move; one accented beat 4 never pays for it.
+ */
+export const METER_CHANGE_PENALTY = 6;
+/** Extra cost for each bar outside the main time signature */
+const OFF_METER_BAR_PENALTY = 0.5;
+/** Effectively forbids any change when the time signature is fixed */
+const FORCED_CHANGE_PENALTY = 1e9;
+const EVIDENCE_FLOOR = 0.03;
+
+/**
+ * Counts bars over the beats (Viterbi over bar length × position in the bar).
+ * It keeps counting in the main time signature, from whatever position the
+ * first beat falls on (a pickup), and starts a bar of another length only
+ * where the downbeat evidence of the beats that follow pays for the change.
+ * Returns the indices of the beats that start a bar.
+ */
+export function countBars(
+  evidence: number[],
+  mainBeatsPerBar: number,
+  changePenalty = METER_CHANGE_PENALTY,
+): number[] {
+  const n = evidence.length;
+  if (n === 0) return [];
+  const states: { len: number; pos: number }[] = [];
+  for (const len of BAR_LENGTHS) for (let pos = 0; pos < len; pos++) states.push({ len, pos });
+  const S = states.length;
+  const barEnds = states.flatMap((st, k) => (st.pos === st.len - 1 ? [k] : []));
+  const clamp = (e: number) => Math.min(1 - EVIDENCE_FLOOR, Math.max(EVIDENCE_FLOOR, e));
+  const emit = (i: number, pos: number) =>
+    pos === 0 ? Math.log(clamp(evidence[i])) : Math.log(1 - clamp(evidence[i]));
+  const lengthCost = (len: number) => (len === mainBeatsPerBar ? 0 : changePenalty);
+
+  let score = Float64Array.from(states, (st) => emit(0, st.pos) - lengthCost(st.len));
+  const back = new Int16Array(n * S);
+  for (let i = 1; i < n; i++) {
+    const next = new Float64Array(S);
+    states.forEach((st, k) => {
+      let from = k - 1; // the previous position in the same bar (states run len by len)
+      let best = score[k - 1];
+      if (st.pos === 0) {
+        best = -Infinity;
+        for (const e of barEnds) {
+          const c =
+            score[e] -
+            (states[e].len === st.len ? 0 : changePenalty) -
+            (st.len === mainBeatsPerBar ? 0 : OFF_METER_BAR_PENALTY);
+          if (c > best) {
+            best = c;
+            from = e;
+          }
+        }
+      }
+      next[k] = best + emit(i, st.pos);
+      back[i * S + k] = from;
+    });
+    score = next;
+  }
+  let k = 0;
+  for (let j = 1; j < S; j++) if (score[j] > score[k]) k = j;
+  const starts: number[] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    if (states[k].pos === 0) starts.push(i);
+    k = back[i * S + k];
+  }
+  return starts.reverse();
+}
+
+/**
+ * Bars from the beats. The beat tracker's own downbeats wander in syncopated
+ * or odd-meter music (bars of 3+1 beats where the song is in 4, or bars of
+ * one to three beats in 5/4), so over steady beats the bars are counted
+ * instead: find the main time signature from per-beat downbeat evidence
+ * (downbeat activation and chord changes), then count bars in it, changing
+ * only where the evidence insists. Pass beatsPerBar to fix the time signature.
  */
 export function checkMeter(
   beats: number[],
   downbeatTimes: number[],
   evidence: number[],
+  beatsPerBar?: number,
 ): { downbeats: number[]; check: MeterCheck | null } {
   const starts = snapDownbeats(beats, downbeatTimes);
   const lengths = starts.slice(1).map((s, i) => s - starts[i]);
@@ -164,9 +241,8 @@ export function checkMeter(
   const modal = Math.max(0, ...counts.values());
   const regularity = lengths.length > 0 ? modal / lengths.length : 0;
 
-  let best = { n: 4, phase: 0, contrast: -Infinity, score: -Infinity };
-  for (let n = 2; n <= 7; n++) {
-    if (beats.length < 3 * n) continue;
+  const gridContrast = (n: number) => {
+    let best = -Infinity;
     for (let phase = 0; phase < n; phase++) {
       let on = 0;
       let onCount = 0;
@@ -181,29 +257,46 @@ export function checkMeter(
           offCount++;
         }
       });
-      const contrast = on / Math.max(1, onCount) - off / Math.max(1, offCount);
+      best = Math.max(best, on / Math.max(1, onCount) - off / Math.max(1, offCount));
+    }
+    return best;
+  };
+  let main = { n: 4, contrast: -Infinity, score: -Infinity };
+  if (beatsPerBar) {
+    main = { n: beatsPerBar, contrast: gridContrast(beatsPerBar), score: 0 };
+  } else {
+    for (let n = 2; n <= 7; n++) {
+      if (beats.length < 3 * n) continue;
+      const contrast = gridContrast(n);
       const score = contrast + (METER_PRIOR[n] ?? 0);
-      if (score > best.score) best = { n, phase, contrast, score };
+      if (score > main.score) main = { n, contrast, score };
     }
   }
-  if (!Number.isFinite(best.score)) return { downbeats: downbeatTimes, check: null };
-  // A steady grid only makes sense over steady beats: where the beat tracking
-  // itself breaks down (beats doubled or dropped) keep the tracker's bars.
+  if (!Number.isFinite(main.contrast)) return { downbeats: downbeatTimes, check: null };
+
+  // Counting only makes sense over steady beats: where the beat tracking
+  // itself breaks down (beats doubled or dropped) keep the tracker's bars,
+  // unless the caller fixed the time signature.
   const steadiness = beatSteadiness(beats);
-  const applied = regularity < 0.8 && best.contrast >= 0.2 && steadiness >= 0.9;
+  const counted = beatsPerBar !== undefined || steadiness >= 0.9;
   const check: MeterCheck = {
     regularity,
     steadiness,
-    beatsPerBar: best.n,
-    phase: best.phase,
-    contrast: best.contrast,
-    applied,
+    beatsPerBar: main.n,
+    contrast: main.contrast,
+    counted,
+    forced: beatsPerBar !== undefined,
+    meterChanges: 0,
   };
-  if (!applied) return { downbeats: downbeatTimes, check };
-  return {
-    downbeats: beats.filter((_, i) => i >= best.phase && (i - best.phase) % best.n === 0),
-    check,
-  };
+  if (!counted) return { downbeats: downbeatTimes, check };
+  const barStarts = countBars(
+    evidence,
+    main.n,
+    beatsPerBar !== undefined ? FORCED_CHANGE_PENALTY : METER_CHANGE_PENALTY,
+  );
+  const barLengths = barStarts.slice(1).map((s, i) => s - barStarts[i]);
+  check.meterChanges = barLengths.filter((len, i) => i > 0 && len !== barLengths[i - 1]).length;
+  return { downbeats: barStarts.map((i) => beats[i]), check };
 }
 
 export function analyzeRhythm(

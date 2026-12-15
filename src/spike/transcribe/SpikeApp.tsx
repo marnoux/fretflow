@@ -20,6 +20,12 @@ const CHORD_MODELS = {
   single: { url: "/models/chords-s0.onnx", label: "1 model (2 MB)" },
   ensemble: { url: "/models/chords-ens5.onnx", label: "5-model average (9 MB)" },
 } as const;
+/** "auto" detects the time signature; a number keeps the whole song in n/4 */
+type MeterSetting = "auto" | "2" | "3" | "4" | "5" | "6" | "7";
+const METER_OPTIONS: { value: MeterSetting; label: string }[] = [
+  { value: "auto", label: "Detect" },
+  ...(["2", "3", "4", "5", "6", "7"] as const).map((n) => ({ value: n, label: `Always ${n}/4` })),
+];
 type BeatModel = keyof typeof BEAT_MODELS;
 type ChordModel = keyof typeof CHORD_MODELS;
 
@@ -47,7 +53,7 @@ interface RunReport {
   loadMs: { beatModel: number; chordModel: number } | null;
   totalMs: number;
   memoryMb: number | null;
-  settings: { beatModel: BeatModel; chordModel: ChordModel; provider: Provider };
+  settings: { beatModel: BeatModel; chordModel: ChordModel; provider: Provider; meter: MeterSetting };
   analysis: TranscriptionAnalysis;
 }
 
@@ -146,6 +152,7 @@ export function SpikeApp() {
   const [beatModel, setBeatModel] = useState<BeatModel>("small");
   const [chordModel, setChordModel] = useState<ChordModel>("ensemble");
   const [provider, setProvider] = useState<Provider>("wasm");
+  const [meter, setMeter] = useState<MeterSetting>("auto");
   const [song, setSong] = useState<DecodedSong | null>(null);
   const [status, setStatus] = useState<string>("Pick a song to start.");
   const [stage, setStage] = useState<{ stage: AnalysisStage; detail?: { done: number; total: number } } | null>(null);
@@ -220,7 +227,10 @@ export function SpikeApp() {
         setStatus("Analysing…");
         const t0 = performance.now();
         const samples = target.samples.slice();
-        const done = await call({ type: "analyze", samples }, [samples.buffer]);
+        const done = await call(
+          { type: "analyze", samples, beatsPerBar: meter === "auto" ? undefined : Number(meter) },
+          [samples.buffer],
+        );
         if (done.type !== "result") throw new Error("Unexpected worker reply.");
         const next: RunReport = {
           song: target.name,
@@ -229,7 +239,7 @@ export function SpikeApp() {
           loadMs: loadMsRef.current,
           totalMs: Math.round(performance.now() - t0),
           memoryMb: done.memoryMb,
-          settings: { beatModel, chordModel, provider },
+          settings: { beatModel, chordModel, provider, meter },
           analysis: done.analysis,
         };
         setReport(next);
@@ -244,7 +254,7 @@ export function SpikeApp() {
         setStage(null);
       }
     },
-    [beatModel, chordModel, provider, call],
+    [beatModel, chordModel, provider, meter, call],
   );
 
   // Hook for automated runs (Playwright): analyse a URL and return the report
@@ -308,7 +318,7 @@ export function SpikeApp() {
     const r = analysis.rhythm;
     const lines = [
       `Song: ${report.song} (${report.durationSec.toFixed(0)} s)`,
-      `Settings: beats ${report.settings.beatModel}, chords ${report.settings.chordModel}, engine ${report.settings.provider}`,
+      `Settings: beats ${report.settings.beatModel}, chords ${report.settings.chordModel}, engine ${report.settings.provider}, time signature ${report.settings.meter}`,
       `Device: ${device.browser} · WebGPU ${device.webgpu} · cores ${device.cores} · memory ${device["device memory"]} · isolated ${device["cross-origin isolated"]}`,
       `Times: decode ${formatMs(report.decodeMs)}, model load ${report.loadMs ? `${formatMs(report.loadMs.beatModel)} + ${formatMs(report.loadMs.chordModel)}` : "cached"}, analysis ${formatMs(report.totalMs)}`,
       `Stages: ${Object.entries(analysis.timingsMs).map(([k, v]) => `${k} ${formatMs(v)}`).join(", ")}`,
@@ -316,7 +326,7 @@ export function SpikeApp() {
       `Tempo: ${r.mainBpm.toFixed(1)} BPM overall; sections ${r.tempoSections.map((s) => `bars ${s.fromBar}-${s.toBar} ${s.bpm.toFixed(1)}`).join("; ")}`,
       `Time signature: ${r.timeSignature}; sections ${r.meterSections.map((m) => `bars ${m.fromBar}-${m.toBar} ${m.timeSignature}`).join("; ")}`,
       `Chord check: ${analysis.chordModelCheck.windows} windows, ${analysis.chordModelCheck.fallbackWindows} rerun on CPU, ${analysis.chordModelCheck.badFrames} bad frames`,
-      `Meter check: ${analysis.meterCheck ? `grid ${analysis.meterCheck.beatsPerBar}, contrast ${analysis.meterCheck.contrast.toFixed(2)}, regular ${analysis.meterCheck.regularity.toFixed(2)}, steady ${analysis.meterCheck.steadiness.toFixed(2)}${analysis.meterCheck.applied ? ", grid used" : ""}` : "n/a"}`,
+      `Meter check: ${analysis.meterCheck ? `${analysis.meterCheck.beatsPerBar}/4 ${analysis.meterCheck.forced ? "(set)" : `(contrast ${analysis.meterCheck.contrast.toFixed(2)})`}, ${analysis.meterCheck.counted ? `bars counted, ${analysis.meterCheck.meterChanges} changes` : "tracker's bars"}, tracker regular ${analysis.meterCheck.regularity.toFixed(2)}, steady ${analysis.meterCheck.steadiness.toFixed(2)}` : "n/a"}`,
       `Key: ${analysis.keys.slice(0, 3).map((k) => `${k.name} (${k.score.toFixed(2)})`).join(", ")}`,
       `Tuning: ${analysis.tuning.cents > 0 ? "+" : ""}${analysis.tuning.cents} cents (A = ${analysis.tuning.referenceHz} Hz)`,
       `Chords: ${analysis.bars.map((b) => `${b.bar}:${b.parts.map((p) => p.symbol).join("|")}`).join(" ")}`,
@@ -348,7 +358,7 @@ export function SpikeApp() {
             {song.name} · {song.buffer.duration.toFixed(1)} s · decoded in {formatMs(song.decodeMs)}
           </p>
         )}
-        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Select
             label="Beat model"
             value={beatModel}
@@ -376,6 +386,7 @@ export function SpikeApp() {
               { value: "wasm", label: "CPU (WebAssembly)" },
             ]}
           />
+          <Select label="Time signature" value={meter} onChange={setMeter} options={METER_OPTIONS} />
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button

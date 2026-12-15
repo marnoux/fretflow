@@ -54,6 +54,8 @@ export interface TranscriptionAnalysis {
   /** The beat tracker's own downbeats; rhythm uses these unless meterCheck.applied */
   downbeats: number[];
   meterCheck: MeterCheck | null;
+  /** Per-beat downbeat evidence (0–1) the bars were counted from, for tuning */
+  meterEvidence: number[];
   rhythm: RhythmAnalysis;
   chordModelCheck: ChordModelCheck;
   /** Beat-aware decode (changes only on beats) — used for the bars */
@@ -84,6 +86,10 @@ export interface AnalysisDeps {
 export async function analyzeAudio(
   samples: Float32Array,
   deps: AnalysisDeps,
+  options: {
+    /** Keep the whole song in this many beats per bar instead of detecting it */
+    beatsPerBar?: number;
+  } = {},
 ): Promise<TranscriptionAnalysis> {
   const timings: Partial<Record<AnalysisStage, number>> = {};
   const timed = async <T,>(stage: AnalysisStage, fn: () => T | Promise<T>): Promise<T> => {
@@ -117,12 +123,13 @@ export async function analyzeAudio(
 
   const observations = chordObservations(heads);
 
-  const { rhythm, meterCheck } = await timed("meter", () => {
+  const { rhythm, meterCheck, meterEvidence } = await timed("meter", () => {
     const evidence = downbeatEvidence(beats, downbeats, downbeatActivation, observations);
-    const checked = checkMeter(beats, downbeats, evidence);
+    const checked = checkMeter(beats, downbeats, evidence, options.beatsPerBar);
     return {
       rhythm: analyzeRhythm(beats, checked.downbeats, durationSec),
       meterCheck: checked.check,
+      meterEvidence: evidence.map((e) => Math.round(e * 1000) / 1000),
     };
   });
 
@@ -168,6 +175,7 @@ export async function analyzeAudio(
     beats,
     downbeats,
     meterCheck,
+    meterEvidence,
     rhythm,
     chordModelCheck,
     chordSegments: segments,

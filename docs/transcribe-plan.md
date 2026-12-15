@@ -174,9 +174,8 @@ Fixes made along the way:
   flat came out with 25 % of its chords right. Estimating at semitone
   resolution fixes it (−28 ¢ measured, chords 100 %).
 - **Odd meters.** The beat model's downbeats fall apart in 5/4 (bars of one to
-  three beats). When the detected bars are irregular but the beats are steady,
-  a meter check fits one steady grid of 2–7 beats. It uses the downbeat
-  activation and the chord changes together.
+  three beats). Bars are now counted from downbeat activation and chord
+  changes together (see the first real song below).
 - **Tempo.** Beat times come in 20 ms steps, so the median interval read
   110 BPM as 111.1. Averaging the intervals near the median gives 110.0. A
   beat the tracker dropped right at the tempo change (bar 9 came out with 3
@@ -232,8 +231,16 @@ beat model works in 30 s windows.
   96.1 % on a 4½-minute file) and keeps buffers small on phones. Windows whose
   output fails a check are rerun on the CPU. The decoder can no longer be
   derailed by an invalid value.
-- The meter came out as a patchwork (bars of 3+1, runs of 2/4). The meter
-  check uses chord changes, which were all missing, so this needs a rerun.
+- The meter came out as a patchwork (bars of 3+1, runs of 2/4) in a song you
+  can count in 4/4 throughout. The beat model's downbeats also fire on
+  accented beat 4s and half bars. The bars are now counted instead (when
+  the beats are steady). The counter finds the main time signature from
+  downbeat activation and chord changes together, counts in it, and starts a
+  bar of another length only where the evidence of the following bars
+  demands it: a one-bar 2/4 costs two changes. On simulated evidence shaped
+  like this song it stays in 4/4, yet still finds a real 2/4 bar and a real
+  7/4 section. The test page also has a "Time signature" setting that keeps
+  the whole song in one meter. That is the start of the Phase 2 meter fix.
 
 Still to check on real phones: iPhone and Android timings with WebGPU and with
 CPU, memory, Spotify oEmbed, tab-audio capture on desktop, and the `.mid` in
