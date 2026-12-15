@@ -75,6 +75,7 @@ export class EarTrainerAudioEngine {
   private globalMasterVolume = 0.75;
   private droneVolume = 0.55;
   private noteVolume = 0.85;
+  private droneDuckFactor = 1.0;
 
   public unlock(): AudioContext | null {
     if (!this.ctx) {
@@ -145,8 +146,28 @@ export class EarTrainerAudioEngine {
       now,
       0.025,
     );
-    this.droneBus.gain.setTargetAtTime(this.droneVolume * 0.42, now, 0.04);
+    this.droneBus.gain.setTargetAtTime(
+      this.droneVolume * 0.42 * this.droneDuckFactor,
+      now,
+      0.04,
+    );
     this.noteBus.gain.setTargetAtTime(this.noteVolume * 0.92, now, 0.025);
+  }
+
+  /**
+   * Smoothly lowers the tonic drone while spoken Pocket Mode answers play,
+   * then restores full drone volume afterward.
+   */
+  public duckDrone(ducked: boolean): void {
+    this.droneDuckFactor = ducked ? 0.34 : 1.0;
+    if (!this.ctx || !this.droneBus) {
+      return;
+    }
+    this.droneBus.gain.setTargetAtTime(
+      this.droneVolume * 0.42 * this.droneDuckFactor,
+      this.ctx.currentTime,
+      0.06,
+    );
   }
 
   public isDroneRunning(): boolean {
@@ -1235,6 +1256,218 @@ export class EarTrainerAudioEngine {
       }, endMs);
       this.sequenceTimers.add(endId);
     }
+  }
+
+  /**
+   * Plays a sample-accurate Open-A Metal Pocket Mode interval prompt
+   * (`0-0 → fret` palm-mute chug cue, `0 → fret` open anchor, or ringing
+   * `fret` directly over a continuous distorted drone).
+   */
+  public playMetalPocketCue(
+    rootPc: PitchClass,
+    fret: number,
+    options?: {
+      backing?: "chug" | "drone" | "root-note";
+      register?: "low-7th" | "mid-5th";
+      onAnchorHit?: () => void;
+      onTargetHit?: () => void;
+    },
+  ): { noteOnsetMs: number; durationMs: number } {
+    const ctx = this.unlock();
+    if (!ctx || !this.noteBus) {
+      return { noteOnsetMs: 0, durationMs: 900 };
+    }
+    this.stopActiveNotes();
+
+    const backing = options?.backing ?? "chug";
+    const register = options?.register ?? "mid-5th";
+    const startAt = ctx.currentTime + 0.035;
+    let targetTime = startAt;
+
+    if (backing === "chug") {
+      // Two tight 132 BPM 8th-note palm-muted Open-A chugs leading into the interval
+      const eighthSec = 60 / 132 / 2; // ~0.227s
+      this.playMetalFretNote(rootPc, 0, {
+        register: "low-7th",
+        palmMute: true,
+        time: startAt,
+        duration: eighthSec * 0.72,
+        velocity: 0.88,
+        stopPrevious: false,
+      });
+      this.playMetalFretNote(rootPc, 0, {
+        register: "low-7th",
+        palmMute: true,
+        time: startAt + eighthSec,
+        duration: eighthSec * 0.72,
+        velocity: 0.76,
+        stopPrevious: false,
+      });
+      if (options?.onAnchorHit) {
+        const a1 = window.setTimeout(() => {
+          this.sequenceTimers.delete(a1);
+          options.onAnchorHit?.();
+        }, Math.max(0, Math.round((startAt - ctx.currentTime) * 1000)));
+        const a2 = window.setTimeout(() => {
+          this.sequenceTimers.delete(a2);
+          options.onAnchorHit?.();
+        }, Math.max(0, Math.round((startAt + eighthSec - ctx.currentTime) * 1000)));
+        this.sequenceTimers.add(a1);
+        this.sequenceTimers.add(a2);
+      }
+      targetTime = startAt + eighthSec * 2;
+    } else if (backing === "root-note") {
+      // Clean ringing open anchor followed by the target interval
+      this.playMetalFretNote(rootPc, 0, {
+        register: "low-7th",
+        palmMute: false,
+        time: startAt,
+        duration: 0.44,
+        velocity: 0.84,
+        stopPrevious: false,
+      });
+      if (options?.onAnchorHit) {
+        const a1 = window.setTimeout(() => {
+          this.sequenceTimers.delete(a1);
+          options.onAnchorHit?.();
+        }, Math.max(0, Math.round((startAt - ctx.currentTime) * 1000)));
+        this.sequenceTimers.add(a1);
+      }
+      targetTime = startAt + 0.5;
+    }
+
+    const noteDuration = 1.45;
+    this.playMetalFretNote(rootPc, fret, {
+      register,
+      palmMute: false,
+      time: targetTime,
+      duration: noteDuration,
+      velocity: 0.92,
+      stopPrevious: false,
+    });
+
+    const noteOnsetMs = Math.max(0, Math.round((targetTime - ctx.currentTime) * 1000));
+    if (options?.onTargetHit) {
+      const hitId = window.setTimeout(() => {
+        this.sequenceTimers.delete(hitId);
+        options.onTargetHit?.();
+      }, noteOnsetMs);
+      this.sequenceTimers.add(hitId);
+    }
+
+    const durationMs = Math.max(
+      700,
+      Math.round((targetTime + noteDuration - ctx.currentTime) * 1000),
+    );
+    return { noteOnsetMs, durationMs };
+  }
+
+  /**
+   * Replays a revealed Metal Sandbox interval and optionally resolves it back
+   * home to Open 0 (frets 1..7) or Octave 12 (frets 8..11).
+   */
+  public playMetalPocketReveal(
+    rootPc: PitchClass,
+    fret: number,
+    options?: {
+      register?: "low-7th" | "mid-5th";
+      resolve?: boolean;
+      onStep?: (playedFret: number) => void;
+    },
+  ): number {
+    const ctx = this.unlock();
+    if (!ctx || !this.noteBus) {
+      return 900;
+    }
+    this.stopActiveNotes();
+
+    const register = options?.register ?? "mid-5th";
+    const shouldResolve = Boolean(options?.resolve) && fret !== 12;
+    const startAt = ctx.currentTime + 0.03;
+
+    this.playMetalFretNote(rootPc, fret, {
+      register,
+      palmMute: false,
+      time: startAt,
+      duration: shouldResolve ? 0.72 : 1.15,
+      velocity: 0.9,
+      stopPrevious: false,
+    });
+
+    if (options?.onStep) {
+      const firstMs = Math.max(0, (startAt - ctx.currentTime) * 1000);
+      const t1 = window.setTimeout(() => {
+        this.sequenceTimers.delete(t1);
+        options.onStep?.(fret);
+      }, firstMs);
+      this.sequenceTimers.add(t1);
+    }
+
+    if (!shouldResolve) {
+      return 1180;
+    }
+
+    const resolveFret = fret >= 8 ? 12 : 0;
+    const resolveAt = startAt + 0.62;
+    this.playMetalFretNote(rootPc, resolveFret, {
+      register: resolveFret === 0 ? "low-7th" : register,
+      palmMute: resolveFret === 0,
+      time: resolveAt,
+      duration: resolveFret === 0 ? 0.24 : 0.95,
+      velocity: 0.88,
+      stopPrevious: false,
+    });
+
+    if (options?.onStep) {
+      const secondMs = Math.max(0, (resolveAt - ctx.currentTime) * 1000);
+      const t2 = window.setTimeout(() => {
+        this.sequenceTimers.delete(t2);
+        options.onStep?.(resolveFret);
+      }, secondMs);
+      this.sequenceTimers.add(t2);
+    }
+
+    return resolveFret === 0 ? 1120 : 1480;
+  }
+
+  /**
+   * Soft non-harsh confirmation cue when the user taps a fret on screen during
+   * Metal Pocket Mode.
+   */
+  public playPocketFeedbackChime(isCorrect: boolean): void {
+    const ctx = this.unlock();
+    if (!ctx || !this.noteBus) {
+      return;
+    }
+    const now = ctx.currentTime + 0.005;
+    const freqs = isCorrect ? [880, 1318.51] : [293.66, 246.94];
+    const step = isCorrect ? 0.065 : 0.08;
+
+    freqs.forEach((freq, idx) => {
+      const t = now + idx * step;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isCorrect ? "sine" : "triangle";
+      osc.frequency.setValueAtTime(freq, t);
+
+      const peak = isCorrect ? 0.14 : 0.11;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
+
+      osc.connect(gain);
+      gain.connect(this.noteBus!);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      osc.start(t);
+      osc.stop(t + 0.21);
+    });
   }
 
   public dispose(): void {

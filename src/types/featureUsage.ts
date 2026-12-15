@@ -28,6 +28,7 @@ export type FeatureId =
   | "train.ear_pocket"
   | "train.ear_freeplay"
   | "train.ear_metal_sandbox"
+  | "train.ear_metal_pocket"
   | "train.note_drill"
   | "train.note_hunt"
   | "train.note_mastery"

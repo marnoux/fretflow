@@ -16,6 +16,11 @@ import type {
   EarTrainerTuning,
   KeySelectionMode,
   MasteryFlames,
+  MetalPocketBacking,
+  MetalPocketBucketId,
+  MetalPocketPersistedState,
+  MetalPocketSettings,
+  MetalPocketVoiceMode,
   ModeStatBucket,
   OctaveSpan,
   ScaleDegreeSemitone,
@@ -173,6 +178,99 @@ export function sanitizeCircleOfFifthsState(
   };
 }
 
+export const ALL_METAL_POCKET_BUCKETS: readonly MetalPocketBucketId[] = [
+  "power",
+  "tension",
+  "melody",
+  "connectors",
+] as const;
+
+export const DEFAULT_METAL_POCKET_SETTINGS: MetalPocketSettings = {
+  buckets: ["power", "tension", "melody", "connectors"],
+  backing: "chug",
+  thinkSeconds: 3,
+  voiceMode: "kokoro",
+  speakNoteName: false,
+  replayAndResolve: true,
+};
+
+export function createDefaultMetalPocketState(): MetalPocketPersistedState {
+  return {
+    settings: {
+      ...DEFAULT_METAL_POCKET_SETTINGS,
+      buckets: [...DEFAULT_METAL_POCKET_SETTINGS.buckets],
+    },
+    promptsHeard: 0,
+  };
+}
+
+const VALID_METAL_BUCKETS = new Set<MetalPocketBucketId>(
+  ALL_METAL_POCKET_BUCKETS,
+);
+const VALID_METAL_BACKINGS = new Set<MetalPocketBacking>([
+  "chug",
+  "drone",
+  "root-note",
+]);
+const VALID_METAL_VOICE_MODES = new Set<MetalPocketVoiceMode>([
+  "kokoro",
+  "full-tts",
+  "off",
+]);
+
+export function sanitizeMetalPocketState(
+  raw: unknown,
+): MetalPocketPersistedState {
+  const base = createDefaultMetalPocketState();
+  if (!raw || typeof raw !== "object") return base;
+  const obj = raw as Record<string, unknown>;
+  const s =
+    obj.settings && typeof obj.settings === "object"
+      ? (obj.settings as Record<string, unknown>)
+      : {};
+
+  let buckets: MetalPocketBucketId[] = base.settings.buckets;
+  if (Array.isArray(s.buckets)) {
+    const valid = Array.from(
+      new Set(
+        s.buckets.filter((b): b is MetalPocketBucketId =>
+          VALID_METAL_BUCKETS.has(b as MetalPocketBucketId),
+        ),
+      ),
+    );
+    if (valid.length > 0) {
+      // Preserve canonical bucket order
+      buckets = ALL_METAL_POCKET_BUCKETS.filter((b) => valid.includes(b));
+    }
+  }
+
+  return {
+    settings: {
+      buckets,
+      backing: VALID_METAL_BACKINGS.has(s.backing as MetalPocketBacking)
+        ? (s.backing as MetalPocketBacking)
+        : base.settings.backing,
+      thinkSeconds: Math.round(
+        clamp(s.thinkSeconds, 2, 6, base.settings.thinkSeconds),
+      ),
+      voiceMode: VALID_METAL_VOICE_MODES.has(
+        s.voiceMode as MetalPocketVoiceMode,
+      )
+        ? (s.voiceMode as MetalPocketVoiceMode)
+        : base.settings.voiceMode,
+      speakNoteName:
+        typeof s.speakNoteName === "boolean"
+          ? s.speakNoteName
+          : base.settings.speakNoteName,
+      replayAndResolve:
+        typeof s.replayAndResolve === "boolean"
+          ? s.replayAndResolve
+          : base.settings.replayAndResolve,
+    },
+    promptsHeard: Math.round(clamp(obj.promptsHeard, 0, 1000000, 0)),
+  };
+}
+
 export function createDefaultEarTrainerState(): EarTrainerPersistedState {
   return {
     schemaVersion: 1,
@@ -197,6 +295,7 @@ export function createDefaultEarTrainerState(): EarTrainerPersistedState {
     noteTrainer: createDefaultNoteTrainerState(),
     commute: createDefaultCommuteState(),
     circleOfFifths: createDefaultCircleOfFifthsState(),
+    metalPocket: createDefaultMetalPocketState(),
   };
 }
 
@@ -471,5 +570,6 @@ export function sanitizeEarTrainerState(
     noteTrainer: sanitizeNoteTrainerState(obj.noteTrainer),
     commute: sanitizeCommuteState(obj.commute),
     circleOfFifths: sanitizeCircleOfFifthsState(obj.circleOfFifths),
+    metalPocket: sanitizeMetalPocketState(obj.metalPocket),
   };
 }
