@@ -29,6 +29,7 @@ import {
   analyzeRhythm,
   checkMeter,
   fillMissedBeats,
+  foldHalfTime,
   type MeterCheck,
   type RhythmAnalysis,
 } from "./rhythm";
@@ -49,8 +50,9 @@ export interface TranscriptionAnalysis {
   analyzerVersion: string;
   durationSec: number;
   tuning: { cents: number; referenceHz: number };
-  /** The tracker's beats, with dropped beats put back */
+  /** The tracker's beats, with dropped beats and half-time beats put back */
   beats: number[];
+  beatFixes: { missedBeatsFilled: number; halfTimeBeatsAdded: number };
   /** The beat tracker's own downbeats; rhythm uses these unless meterCheck.applied */
   downbeats: number[];
   meterCheck: MeterCheck | null;
@@ -103,7 +105,12 @@ export async function analyzeAudio(
 
   const tracked = await timed("beats", () => deps.runBeats(samples));
   const { downbeats, downbeatActivation } = tracked;
-  const beats = fillMissedBeats(tracked.beats);
+  const filled = fillMissedBeats(tracked.beats);
+  const beats = foldHalfTime(filled);
+  const beatFixes = {
+    missedBeatsFilled: filled.length - tracked.beats.length,
+    halfTimeBeatsAdded: beats.length - filled.length,
+  };
 
   // Semitone-resolution tuning (±50 ¢), applied to the CQT in 1/3-semitone bins.
   // librosa's own 36-bin estimate only covers ±16 ¢ and misreads songs tuned further off.
@@ -173,6 +180,7 @@ export async function analyzeAudio(
       referenceHz: Math.round(440 * 2 ** (semitoneTuning / 12) * 10) / 10,
     },
     beats,
+    beatFixes,
     downbeats,
     meterCheck,
     meterEvidence,

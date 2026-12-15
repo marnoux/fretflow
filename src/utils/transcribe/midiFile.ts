@@ -1,7 +1,7 @@
 /**
  * Standard MIDI File (type 1) export of a transcription: a conductor track
- * with one tempo change per beat (so a DAW grid lands on every detected beat,
- * after smoothing out the beat tracker's 20 ms steps),
+ * with one tempo change per beat (so a DAW grid lands on every detected beat;
+ * the rhythm analysis has already smoothed out the tracker's 20 ms steps),
  * time signatures, key signature and text markers, plus an optional chord
  * track. Bar 1 sits on the first downbeat; the time before it becomes a short
  * lead-in bar and a pickup bar, so audio and MIDI both start at zero.
@@ -79,13 +79,9 @@ export function buildTranscriptionMidi(options: {
   const { rhythm } = options;
   const conductor: Event[] = [];
   const chordsTrack: Event[] = [];
-  const rawTimes = rhythm.beats.map((b) => b.time);
-  if (rawTimes.length < 2) throw new Error("Need at least two beats to write a tempo map.");
+  const beatTimes = rhythm.beats.map((b) => b.time);
+  if (beatTimes.length < 2) throw new Error("Need at least two beats to write a tempo map.");
   const pickup = rhythm.pickupBeats.length;
-  const sectionStarts = new Set(
-    rhythm.tempoSections.map((s) => pickup + barBeatOffset(rhythm, s.fromBar)),
-  );
-  const beatTimes = smoothBeatTimes(rawTimes, sectionStarts);
 
   // Tick of every beat; the lead-in occupies [0, firstBeat)
   let tick = 0;
@@ -152,44 +148,6 @@ export function buildTranscriptionMidi(options: {
   if (options.includeChordTrack) tracks.push(trackChunk(chordsTrack, "Chords"));
   const header = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, tracks.length, (MIDI_PPQ >> 8) & 0xff, MIDI_PPQ & 0xff];
   return Uint8Array.from([...header, ...tracks.flat()]);
-}
-
-/** Largest shift smoothing may make to a beat; more than this is real timing */
-const MAX_SMOOTHING_SECONDS = 0.03;
-
-/**
- * Beat times come in 20 ms steps, which would make a steady 110 BPM alternate
- * 107/111 from beat to beat. Each beat is moved onto a straight line fitted
- * through its neighbours (four each side, within its tempo section), but
- * never by more than 30 ms, so the grid still lands on every beat.
- */
-export function smoothBeatTimes(times: number[], sectionStarts: Set<number>): number[] {
-  const sectionOf: number[] = [];
-  let section = 0;
-  times.forEach((_, i) => {
-    if (i > 0 && sectionStarts.has(i)) section++;
-    sectionOf.push(section);
-  });
-  return times.map((time, i) => {
-    let n = 0;
-    let sx = 0;
-    let sy = 0;
-    let sxx = 0;
-    let sxy = 0;
-    for (let j = Math.max(0, i - 4); j <= Math.min(times.length - 1, i + 4); j++) {
-      if (sectionOf[j] !== sectionOf[i]) continue;
-      n++;
-      sx += j;
-      sy += times[j];
-      sxx += j * j;
-      sxy += j * times[j];
-    }
-    const denominator = n * sxx - sx * sx;
-    if (n < 3 || denominator === 0) return time;
-    const slope = (n * sxy - sx * sy) / denominator;
-    const fitted = (sy - slope * sx) / n + slope * i;
-    return Math.abs(fitted - time) <= MAX_SMOOTHING_SECONDS ? fitted : time;
-  });
 }
 
 /** Index (after the pickup) of the first beat of a bar */

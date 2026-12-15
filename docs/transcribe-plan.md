@@ -177,7 +177,8 @@ Fixes made along the way:
   three beats). Bars are now counted from downbeat activation and chord
   changes together (see the first real song below).
 - **Tempo.** Beat times come in 20 ms steps, so the median interval read
-  110 BPM as 111.1. Averaging the intervals near the median gives 110.0. A
+  110 BPM as 111.1. Section tempos now come from the median slope between
+  pairs of beats, which gives 110.0 (see the first real song below). A
   beat the tracker dropped right at the tempo change (bar 9 came out with 3
   beats) is now put back when the beats on either side are steady.
 - **Relative keys.** Chord functions now weigh more than raw chroma, because
@@ -241,6 +242,39 @@ beat model works in 30 s windows.
   like this song it stays in 4/4, yet still finds a real 2/4 bar and a real
   7/4 section. The test page also has a "Time signature" setting that keeps
   the whole song in one meter. That is the start of the Phase 2 meter fix.
+- The tempo map looked "all over the place" in a song played at 180 BPM
+  throughout. There were three causes:
+  - Beat times come in 20 ms steps, and 20 ms is 1.5 % of a bar at 180 BPM.
+    Per-bar tempo swung between 177 and 183, and the chart scaled that swing
+    to its full height.
+  - Small swings started new sections (179.8, 180.0, 182.9).
+  - The tracker followed a half-time feel for nine bars, which came out
+    at 90 BPM.
+
+  The fixes:
+  - A run of four or more beats at twice the usual spacing gets the
+    in-between beats back.
+  - A new tempo section starts only where the beat period over the next eight
+    beats differs from the eight before by more than 4 %. The period is the
+    median slope between pairs of beats, so frame steps and jitter average
+    out. Sections within 2.5 % merge.
+  - Beats are smoothed onto a line fitted through eight neighbours each side,
+    never across a section break, and moved by at most 30 ms. This happens in
+    the rhythm stage, so the MIDI tempo map, the bar tempos and the chart all
+    use the same beats.
+  - The chart draws each section's tempo as a step, the bars faintly behind
+    it, with at least 24 BPM of range.
+
+  Results:
+  - On simulated beats with random ±1-frame jitter at 180 BPM, bars stay
+    within 177–181 and the song stays one section. Real changes are still
+    found: 100 → 140, 120 → 125, and a ritardando 110 → 100.
+  - On the test songs, the bars of every steady song stay within 0.6 BPM.
+  - The MIDI tempo stays within 0.5 BPM inside the music, and every beat
+    lands where the analysis puts it.
+  - The small beat model still fails after the tempo change (see Known
+    gaps): it now shows 193 BPM there instead of hiding the problem in one
+    "99.6 BPM" section.
 
 Still to check on real phones: iPhone and Android timings with WebGPU and with
 CPU, memory, Spotify oEmbed, tab-audio capture on desktop, and the `.mid` in

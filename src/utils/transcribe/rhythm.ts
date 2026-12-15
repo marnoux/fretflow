@@ -67,6 +67,29 @@ export function robustPeriod(ibis: number[]): number {
   return near.length > 0 ? near.reduce((s, x) => s + x, 0) / near.length : mid;
 }
 
+/** Longest beat-number gap whose slope beatPeriodOf uses */
+const PERIOD_MAX_LAG = 16;
+
+/**
+ * Beat period of a run of beat times: the median of the slopes between pairs
+ * of beats (Theil–Sen) up to 16 beats apart. Every beat counts, so 20 ms
+ * frame steps and tracker jitter average out, and a stray beat only moves
+ * a few of the slopes.
+ */
+export function beatPeriodOf(times: number[]): number {
+  const slopes: number[] = [];
+  for (let i = 0; i < times.length; i++) {
+    for (
+      let j = i + 1;
+      j < Math.min(times.length, i + 1 + PERIOD_MAX_LAG);
+      j++
+    ) {
+      slopes.push((times[j] - times[i]) / (j - i));
+    }
+  }
+  return slopes.length > 0 ? median(slopes) : 0;
+}
+
 /**
  * Puts back beats the tracker dropped: a gap of about two beats, judged
  * against three steady intervals before it or three after it (so a missed
@@ -80,17 +103,180 @@ export function fillMissedBeats(beatTimes: number[]): number[] {
     // Only next to steady beats: inside erratic tracking a long gap means nothing
     const steadyPeriod = (side: number[]) => {
       const period = median(side);
-      return side.length === 3 && side.every((x) => Math.abs(x - period) <= 0.1 * period)
+      return side.length === 3 &&
+        side.every((x) => Math.abs(x - period) <= 0.1 * period)
         ? period
         : 0;
     };
     const before = steadyPeriod(ibis.slice(Math.max(0, i - 3), i));
     const after = steadyPeriod(ibis.slice(i + 1, i + 4));
-    const doubled = (period: number) => period > 0 && gap >= 1.75 * period && gap <= 2.25 * period;
+    const doubled = (period: number) =>
+      period > 0 && gap >= 1.75 * period && gap <= 2.25 * period;
     if (doubled(before) || doubled(after)) out.push(beats[i] + gap / 2);
     out.push(beats[i + 1]);
   });
   return out;
+}
+
+/**
+ * The beat tracker sometimes follows a half-time feel: beats twice as far
+ * apart for a stretch of a song that keeps its pulse (bars 138–146 of a
+ * 180 BPM song came out at 90). A run of at least four such intervals gets
+ * the in-between beats back, so the song is counted at one tempo.
+ */
+export function foldHalfTime(beatTimes: number[]): number[] {
+  const beats = [...beatTimes].sort((a, b) => a - b);
+  const ibis = beats.slice(1).map((t, i) => t - beats[i]);
+  const main = median(ibis);
+  if (!(main > 0)) return beats;
+  const isHalf = (x: number) => x >= 1.84 * main && x <= 2.16 * main;
+  const out = beats.slice(0, 1);
+  let k = 0;
+  while (k < ibis.length) {
+    let j = k;
+    while (j < ibis.length && isHalf(ibis[j])) j++;
+    const fold = j - k >= 4;
+    if (j === k) j = k + 1; // not half time: copy this beat
+    for (let m = k; m < j; m++) {
+      if (fold) out.push(beats[m] + ibis[m] / 2);
+      out.push(beats[m + 1]);
+    }
+    k = j;
+  }
+  return out;
+}
+
+/** A new tempo section needs the beat spacing to move by more than this, and stay */
+const TEMPO_JUMP = 0.04;
+/** Beats compared either side of a possible tempo change */
+const TEMPO_WINDOW = 8;
+/** Adjacent tempo sections closer than this are one section */
+const SAME_TEMPO = 0.025;
+
+/** Sum of absolute deviations from the median: the cost of calling these values one tempo */
+function spreadCost(values: number[]): number {
+  const m = median(values);
+  return values.reduce((s, x) => s + Math.abs(x - m), 0);
+}
+
+/**
+ * Indices of the beats where a new tempo starts: the beat period of the next
+ * eight beats differs from the eight before by more than 4 %, placed where
+ * splitting the spacing in two fits best. Neighbouring stretches that end up
+ * within 2.5 % of each other are one tempo, so their break is dropped.
+ */
+export function tempoBreaks(beats: number[]): number[] {
+  const ibis = beats.slice(1).map((t, i) => t - beats[i]);
+  const logs = ibis.map((x) => Math.log(Math.max(1e-6, x)));
+  const W = TEMPO_WINDOW;
+  // Not the median interval: that moves in 20 ms steps, 6 % at a time at
+  // 180 BPM, so tracker noise alone would look like tempo changes
+  const jump = new Float64Array(ibis.length);
+  for (let k = W; k + W <= ibis.length; k++) {
+    const before = beatPeriodOf(beats.slice(k - W, k + 1));
+    const after = beatPeriodOf(beats.slice(k, k + W + 1));
+    jump[k] = before > 0 && after > 0 ? Math.abs(Math.log(after / before)) : 0;
+  }
+  const breaks: number[] = [];
+  let k = W;
+  while (k + W <= ibis.length) {
+    if (jump[k] <= Math.log(1 + TEMPO_JUMP)) {
+      k++;
+      continue;
+    }
+    // Place the change where two flat stretches fit best: split one fixed span
+    // around this point in two (a split with flat sides that misses the change
+    // leaves the far side mixed)
+    const lo = Math.max(0, k - W);
+    const hi = Math.min(ibis.length, k + 2 * W);
+    let best = k;
+    let bestCost = Infinity;
+    for (
+      let j = Math.max(lo + 1, k - W / 2);
+      j <= Math.min(hi - 1, k + W);
+      j++
+    ) {
+      const cost =
+        spreadCost(logs.slice(lo, j)) + spreadCost(logs.slice(j, hi));
+      if (cost < bestCost) {
+        bestCost = cost;
+        best = j;
+      }
+    }
+    if (breaks.length === 0 || best - breaks[breaks.length - 1] >= W)
+      breaks.push(best);
+    k = Math.max(k + 1, best + W);
+  }
+  return mergeSameTempo(beats, breaks);
+}
+
+/** Drops each break between two stretches whose beat periods are within 2.5 % */
+function mergeSameTempo(beats: number[], breaks: number[]): number[] {
+  const kept: number[] = [];
+  let start = 0;
+  breaks.forEach((k, n) => {
+    const end = breaks[n + 1] ?? beats.length - 1;
+    const before = beatPeriodOf(beats.slice(start, k + 1));
+    const after = beatPeriodOf(beats.slice(k, end + 1));
+    if (before > 0 && after > 0 && Math.abs(after / before - 1) < SAME_TEMPO)
+      return;
+    kept.push(k);
+    start = k;
+  });
+  return kept;
+}
+
+/** Largest shift smoothing may make to a beat; more than this is real timing */
+const MAX_SMOOTHING_SECONDS = 0.03;
+/** Beats each side that the smoothing line is fitted through */
+const SMOOTHING_REACH = 8;
+
+/**
+ * Beat times come in 20 ms steps: at 180 BPM that alone swings a bar's tempo
+ * between 177 and 183, and makes a steady 110 BPM alternate 107/111 from
+ * beat to beat in the MIDI tempo map. Each beat is moved onto a straight line
+ * fitted through its neighbours (eight each side, never across a tempo
+ * change), but never by more than 30 ms (a beat further off moves 30 ms
+ * towards the line), so every beat stays on the music.
+ */
+export function smoothBeatTimes(
+  times: number[],
+  tempoStarts: Set<number>,
+): number[] {
+  const sectionOf: number[] = [];
+  let section = 0;
+  times.forEach((_, i) => {
+    if (i > 0 && tempoStarts.has(i)) section++;
+    sectionOf.push(section);
+  });
+  return times.map((time, i) => {
+    let n = 0;
+    let sx = 0;
+    let sy = 0;
+    let sxx = 0;
+    let sxy = 0;
+    for (
+      let j = Math.max(0, i - SMOOTHING_REACH);
+      j <= Math.min(times.length - 1, i + SMOOTHING_REACH);
+      j++
+    ) {
+      if (sectionOf[j] !== sectionOf[i]) continue;
+      n++;
+      sx += j;
+      sy += times[j];
+      sxx += j * j;
+      sxy += j * times[j];
+    }
+    const denominator = n * sxx - sx * sx;
+    if (n < 3 || denominator === 0) return time;
+    const slope = (n * sxy - sx * sy) / denominator;
+    const fitted = (sy - slope * sx) / n + slope * i;
+    const shift = Math.max(
+      -MAX_SMOOTHING_SECONDS,
+      Math.min(MAX_SMOOTHING_SECONDS, fitted - time),
+    );
+    return time + shift;
+  });
 }
 
 export function timeSignatureFor(beatsPerBar: number): string {
@@ -98,7 +284,10 @@ export function timeSignatureFor(beatsPerBar: number): string {
 }
 
 /** Indices of the beats nearest each downbeat (within 35 % of a beat), ascending */
-export function snapDownbeats(beats: number[], downbeatTimes: number[]): number[] {
+export function snapDownbeats(
+  beats: number[],
+  downbeatTimes: number[],
+): number[] {
   const ibis = beats.slice(1).map((t, i) => t - beats[i]);
   const beatPeriod = median(ibis) || 0.5;
   const downbeatIdx = new Set<number>();
@@ -146,7 +335,14 @@ export function beatSteadiness(beats: number[]): number {
 }
 
 /** Small preference for common meters; 2 loses to 4 unless clearly better */
-const METER_PRIOR: Record<number, number> = { 2: -0.08, 3: 0.02, 4: 0.05, 5: 0, 6: -0.02, 7: 0 };
+const METER_PRIOR: Record<number, number> = {
+  2: -0.08,
+  3: 0.02,
+  4: 0.05,
+  5: 0,
+  6: -0.02,
+  7: 0,
+};
 
 /** Bar lengths in beats the bar counter may use */
 const BAR_LENGTHS = [2, 3, 4, 5, 6, 7, 8];
@@ -177,15 +373,21 @@ export function countBars(
   const n = evidence.length;
   if (n === 0) return [];
   const states: { len: number; pos: number }[] = [];
-  for (const len of BAR_LENGTHS) for (let pos = 0; pos < len; pos++) states.push({ len, pos });
+  for (const len of BAR_LENGTHS)
+    for (let pos = 0; pos < len; pos++) states.push({ len, pos });
   const S = states.length;
   const barEnds = states.flatMap((st, k) => (st.pos === st.len - 1 ? [k] : []));
-  const clamp = (e: number) => Math.min(1 - EVIDENCE_FLOOR, Math.max(EVIDENCE_FLOOR, e));
+  const clamp = (e: number) =>
+    Math.min(1 - EVIDENCE_FLOOR, Math.max(EVIDENCE_FLOOR, e));
   const emit = (i: number, pos: number) =>
     pos === 0 ? Math.log(clamp(evidence[i])) : Math.log(1 - clamp(evidence[i]));
-  const lengthCost = (len: number) => (len === mainBeatsPerBar ? 0 : changePenalty);
+  const lengthCost = (len: number) =>
+    len === mainBeatsPerBar ? 0 : changePenalty;
 
-  let score = Float64Array.from(states, (st) => emit(0, st.pos) - lengthCost(st.len));
+  let score = Float64Array.from(
+    states,
+    (st) => emit(0, st.pos) - lengthCost(st.len),
+  );
   const back = new Int16Array(n * S);
   for (let i = 1; i < n; i++) {
     const next = new Float64Array(S);
@@ -257,7 +459,10 @@ export function checkMeter(
           offCount++;
         }
       });
-      best = Math.max(best, on / Math.max(1, onCount) - off / Math.max(1, offCount));
+      best = Math.max(
+        best,
+        on / Math.max(1, onCount) - off / Math.max(1, offCount),
+      );
     }
     return best;
   };
@@ -272,7 +477,8 @@ export function checkMeter(
       if (score > main.score) main = { n, contrast, score };
     }
   }
-  if (!Number.isFinite(main.contrast)) return { downbeats: downbeatTimes, check: null };
+  if (!Number.isFinite(main.contrast))
+    return { downbeats: downbeatTimes, check: null };
 
   // Counting only makes sense over steady beats: where the beat tracking
   // itself breaks down (beats doubled or dropped) keep the tracker's bars,
@@ -295,7 +501,9 @@ export function checkMeter(
     beatsPerBar !== undefined ? FORCED_CHANGE_PENALTY : METER_CHANGE_PENALTY,
   );
   const barLengths = barStarts.slice(1).map((s, i) => s - barStarts[i]);
-  check.meterChanges = barLengths.filter((len, i) => i > 0 && len !== barLengths[i - 1]).length;
+  check.meterChanges = barLengths.filter(
+    (len, i) => i > 0 && len !== barLengths[i - 1],
+  ).length;
   return { downbeats: barStarts.map((i) => beats[i]), check };
 }
 
@@ -304,7 +512,9 @@ export function analyzeRhythm(
   downbeatTimes: number[],
   duration: number,
 ): RhythmAnalysis {
-  const beats = [...beatTimes].sort((a, b) => a - b);
+  const sorted = [...beatTimes].sort((a, b) => a - b);
+  const breaks = tempoBreaks(sorted);
+  const beats = smoothBeatTimes(sorted, new Set(breaks));
   const ibis = beats.slice(1).map((t, i) => t - beats[i]);
   const beatPeriod = robustPeriod(ibis) || 0.5;
 
@@ -352,7 +562,9 @@ export function analyzeRhythm(
   // Time signature sections (consecutive bars with the same beat count)
   const meterSections: MeterSection[] = [];
   for (const bar of bars) {
-    const n = bar.incomplete ? meterSections.at(-1)?.beatsPerBar ?? bar.beatsInBar : bar.beatsInBar;
+    const n = bar.incomplete
+      ? (meterSections.at(-1)?.beatsPerBar ?? bar.beatsInBar)
+      : bar.beatsInBar;
     const last = meterSections.at(-1);
     if (last && last.beatsPerBar === n) last.toBar = bar.number;
     else
@@ -365,7 +577,8 @@ export function analyzeRhythm(
   }
   const counts = new Map<number, number>();
   for (const bar of bars) {
-    if (!bar.incomplete) counts.set(bar.beatsInBar, (counts.get(bar.beatsInBar) ?? 0) + 1);
+    if (!bar.incomplete)
+      counts.set(bar.beatsInBar, (counts.get(bar.beatsInBar) ?? 0) + 1);
   }
   let beatsPerBar = typical;
   let bestCount = -1;
@@ -376,44 +589,57 @@ export function analyzeRhythm(
     }
   }
 
-  // Tempo sections: start a new one when a bar's tempo moves > 4 % from the section's
+  // Tempo sections: from each tempo change, moved to the nearest bar line;
+  // neighbours within 2.5 % of each other merge
   const tempoSections: TempoSection[] = [];
-  let sectionBars: BarInfo[] = [];
-  const flush = () => {
-    if (sectionBars.length === 0) return;
-    const sectionIbis = sectionBars.flatMap((bar) => {
-      const t = [...bar.beatTimes, bar.end];
-      return t.slice(1).map((x, i) => x - t[i]);
+  const sectionStartBars = new Set<number>([0]);
+  for (const k of breaks) {
+    let nearest = 0;
+    starts.forEach((s, b) => {
+      if (Math.abs(s - k) < Math.abs(starts[nearest] - k)) nearest = b;
     });
-    const period = robustPeriod(sectionIbis);
-    const spread =
-      period > 0
-        ? median(sectionIbis.map((x) => Math.abs(x - period))) / period
-        : 0;
-    tempoSections.push({
-      fromBar: sectionBars[0].number,
-      toBar: sectionBars[sectionBars.length - 1].number,
-      bpm: period > 0 ? 60 / period : 0,
-      spread,
-    });
-    sectionBars = [];
-  };
-  for (const bar of bars) {
-    if (bar.incomplete) {
-      sectionBars.push(bar);
-      continue;
-    }
-    if (sectionBars.length > 0) {
-      const ref = median(sectionBars.filter((b) => !b.incomplete).map((b) => b.bpm));
-      if (Math.abs(bar.bpm - ref) / ref > 0.04) {
-        // Ignore one-bar wobbles: only split if the next bar agrees with this one
-        const next = bars[bar.number]; // bars are 1-based, so this is the following bar
-        if (!next || Math.abs(next.bpm - bar.bpm) / bar.bpm < 0.04) flush();
-      }
-    }
-    sectionBars.push(bar);
+    sectionStartBars.add(nearest);
   }
-  flush();
+  const firstBars = [...sectionStartBars]
+    .sort((a, b) => a - b)
+    .filter((b) => b < bars.length);
+  let sectionFirstBeat = 0;
+  firstBars.forEach((b, n) => {
+    const nextBar = firstBars[n + 1] ?? bars.length;
+    const firstBeat = b === 0 ? 0 : starts[b];
+    const lastBeat = nextBar < bars.length ? starts[nextBar] : beats.length - 1;
+    const tempoOf = (from: number) => {
+      const sectionIbis = ibis.slice(from, lastBeat);
+      const period = beatPeriodOf(beats.slice(from, lastBeat + 1));
+      return {
+        bpm: period > 0 ? 60 / period : 0,
+        spread:
+          period > 0
+            ? median(sectionIbis.map((x) => Math.abs(x - period))) / period
+            : 0,
+      };
+    };
+    const section: TempoSection = {
+      fromBar: bars[b].number,
+      toBar: bars[nextBar - 1].number,
+      ...tempoOf(firstBeat),
+    };
+    const previous = tempoSections.at(-1);
+    if (
+      previous &&
+      Math.abs(section.bpm - previous.bpm) / previous.bpm < SAME_TEMPO
+    ) {
+      // One tempo after all (the change moved onto a bar line): measure it whole
+      Object.assign(
+        previous,
+        { toBar: section.toBar },
+        tempoOf(sectionFirstBeat),
+      );
+    } else {
+      tempoSections.push(section);
+      sectionFirstBeat = firstBeat;
+    }
+  });
 
   return {
     pickupBeats,

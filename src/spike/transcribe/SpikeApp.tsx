@@ -117,28 +117,59 @@ function Select<T extends string>(props: {
   );
 }
 
+/** Smallest tempo range the chart shows, so a steady song draws flat */
+const CHART_MIN_SPAN_BPM = 24;
+
 function TempoChart({ analysis }: { analysis: TranscriptionAnalysis }) {
+  const { tempoSections, mainBpm } = analysis.rhythm;
   const bars = analysis.rhythm.bars.filter((b) => !b.incomplete);
-  if (bars.length < 2) return null;
-  const bpms = bars.map((b) => b.bpm);
-  const lo = Math.floor(Math.min(...bpms) - 5);
-  const hi = Math.ceil(Math.max(...bpms) + 5);
+  if (bars.length < 2 || tempoSections.length === 0) return null;
+  // Scale to the sections; a lone rushed bar may run off the top or bottom
+  const sectionBpms = tempoSections.map((s) => s.bpm);
+  const span = Math.max(CHART_MIN_SPAN_BPM, 0.16 * mainBpm, Math.max(...sectionBpms) - Math.min(...sectionBpms) + 12);
+  const middle = (Math.max(...sectionBpms) + Math.min(...sectionBpms)) / 2;
+  const lo = Math.floor(middle - span / 2);
+  const hi = Math.ceil(middle + span / 2);
   const w = 600;
   const h = 120;
-  const x = (i: number) => (i / (bars.length - 1)) * (w - 40) + 36;
-  const y = (bpm: number) => h - 18 - ((bpm - lo) / (hi - lo)) * (h - 30);
+  const first = bars[0].number;
+  const count = bars[bars.length - 1].number - first + 1;
+  const x = (barNumber: number) => ((barNumber - first) / count) * (w - 40) + 36;
+  const y = (bpm: number) => h - 18 - ((Math.min(hi, Math.max(lo, bpm)) - lo) / (hi - lo)) * (h - 30);
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img" aria-label="Tempo per bar">
+    <svg viewBox={`0 0 ${w} ${h}`} className="w-full" role="img" aria-label="Tempo map: tempo of each section, and of each bar">
       <text x={0} y={y(hi) + 4} className="fill-zinc-500 text-[10px]">{hi}</text>
       <text x={0} y={y(lo) + 4} className="fill-zinc-500 text-[10px]">{lo}</text>
       <line x1={36} x2={w - 4} y1={h - 18} y2={h - 18} className="stroke-zinc-700" />
       <polyline
         fill="none"
-        strokeWidth={2}
-        className="stroke-emerald-400"
-        points={bars.map((b, i) => `${x(i)},${y(b.bpm)}`).join(" ")}
+        strokeWidth={1}
+        className="stroke-zinc-500"
+        points={bars.map((b) => `${x(b.number + 0.5)},${y(b.bpm)}`).join(" ")}
       />
-      <text x={36} y={h - 4} className="fill-zinc-500 text-[10px]">bar {bars[0].number}</text>
+      {tempoSections.map((s, i) => (
+        <g key={s.fromBar}>
+          {i > 0 && (
+            <line
+              x1={x(s.fromBar)}
+              x2={x(s.fromBar)}
+              y1={y(tempoSections[i - 1].bpm)}
+              y2={y(s.bpm)}
+              strokeWidth={2}
+              className="stroke-emerald-400"
+            />
+          )}
+          <line
+            x1={x(s.fromBar)}
+            x2={x(Math.min(s.toBar, first + count - 1) + 1)}
+            y1={y(s.bpm)}
+            y2={y(s.bpm)}
+            strokeWidth={2.5}
+            className="stroke-emerald-400"
+          />
+        </g>
+      ))}
+      <text x={36} y={h - 4} className="fill-zinc-500 text-[10px]">bar {first}</text>
       <text x={w - 4} y={h - 4} textAnchor="end" className="fill-zinc-500 text-[10px]">
         bar {bars[bars.length - 1].number}
       </text>
@@ -324,6 +355,7 @@ export function SpikeApp() {
       `Stages: ${Object.entries(analysis.timingsMs).map(([k, v]) => `${k} ${formatMs(v)}`).join(", ")}`,
       `Heap: ${report.memoryMb ?? "n/a"} MB`,
       `Tempo: ${r.mainBpm.toFixed(1)} BPM overall; sections ${r.tempoSections.map((s) => `bars ${s.fromBar}-${s.toBar} ${s.bpm.toFixed(1)}`).join("; ")}`,
+      `Beat fixes: ${analysis.beatFixes.missedBeatsFilled} missed beats filled, ${analysis.beatFixes.halfTimeBeatsAdded} added in half-time stretches`,
       `Time signature: ${r.timeSignature}; sections ${r.meterSections.map((m) => `bars ${m.fromBar}-${m.toBar} ${m.timeSignature}`).join("; ")}`,
       `Chord check: ${analysis.chordModelCheck.windows} windows, ${analysis.chordModelCheck.fallbackWindows} rerun on CPU, ${analysis.chordModelCheck.badFrames} bad frames`,
       `Meter check: ${analysis.meterCheck ? `${analysis.meterCheck.beatsPerBar}/4 ${analysis.meterCheck.forced ? "(set)" : `(contrast ${analysis.meterCheck.contrast.toFixed(2)})`}, ${analysis.meterCheck.counted ? `bars counted, ${analysis.meterCheck.meterChanges} changes` : "tracker's bars"}, tracker regular ${analysis.meterCheck.regularity.toFixed(2)}, steady ${analysis.meterCheck.steadiness.toFixed(2)}` : "n/a"}`,
@@ -425,6 +457,7 @@ export function SpikeApp() {
             </p>
             <h3 className="mt-4 text-sm font-medium text-zinc-300">Tempo map</h3>
             <TempoChart analysis={analysis} />
+            <p className="text-xs text-zinc-500">Green: tempo of each section. Grey: each bar.</p>
             <ul className="mt-1 text-sm text-zinc-400">
               {analysis.rhythm.tempoSections.map((s) => (
                 <li key={s.fromBar}>
