@@ -244,7 +244,9 @@ const CHORD_ROOTS = CHORD_LABELS.map((label) => parseChordLabel(label).rootPc);
 /**
  * Per-beat evidence that a bar starts there, 0–1: the beat tracker's downbeat
  * probability (or its picked downbeats) averaged with how much the chord root
- * changes across the beat (half a beat either side).
+ * changes across the beat (half a beat either side). A chord pushed onto the
+ * "and" before the beat counts for the beat: rock and funk anticipate the
+ * downbeat, and that change falls between the two halves either side.
  */
 export function downbeatEvidence(
   beats: number[],
@@ -267,9 +269,15 @@ export function downbeatEvidence(
     const before = i > 0 ? time - beats[i - 1] : (beats[1] ?? time + 0.5) - time;
     const after = i + 1 < beats.length ? beats[i + 1] - time : before;
     const at = Math.round(time / CHORD_HOP_SECONDS);
-    const prev = rootMass(observations, at - Math.max(1, Math.round((0.5 * before) / CHORD_HOP_SECONDS)), at);
-    const next = rootMass(observations, at, at + Math.max(1, Math.round((0.5 * after) / CHORD_HOP_SECONDS)));
-    const change = i === 0 ? 1 : 0.5 * prev.reduce((s, p, r) => s + Math.abs(p - next[r]), 0);
+    const halfBefore = Math.max(1, Math.round((0.5 * before) / CHORD_HOP_SECONDS));
+    const halfAfter = Math.max(1, Math.round((0.5 * after) / CHORD_HOP_SECONDS));
+    const distance = (a: number[], b: number[]) => 0.5 * a.reduce((s, p, r) => s + Math.abs(p - b[r]), 0);
+    const onBeat = distance(rootMass(observations, at - halfBefore, at), rootMass(observations, at, at + halfAfter));
+    const pushed = distance(
+      rootMass(observations, at - 2 * halfBefore, at - halfBefore),
+      rootMass(observations, at - halfBefore, at),
+    );
+    const change = i === 0 ? 1 : Math.max(onBeat, pushed);
     return 0.5 * down + 0.5 * change;
   });
 }

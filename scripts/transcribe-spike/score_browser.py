@@ -52,6 +52,17 @@ def score_keys(truth, analysis):
     return verdict, text, true_text
 
 
+def runs(lengths):
+    """[4, 4, 2, 4] -> '2×4 1×2 1×4' (bars × beats per bar)"""
+    out = []
+    for n in lengths:
+        if out and out[-1][1] == n:
+            out[-1][0] += 1
+        else:
+            out.append([1, n])
+    return " ".join(f"{count}×{n}" for count, n in out)
+
+
 def segs(list_):
     return [{"start_time": s["start"], "end_time": s["end"], "chord": s["label"]} for s in list_]
 
@@ -86,8 +97,8 @@ if __name__ == "__main__":
         chords_bars = score_chords(truth, bar_segments(a))
         power = [p["quality"] == "power" for bar in a["bars"] for p in bar["parts"]]
         truth_power = all(bar["chord"].endswith(":5") for bar in truth["bars"])
-        meter = a["rhythm"]["timeSignature"]
-        true_meter = f"{truth['meter'][0]['beatsPerBar']}/4"
+        meter = runs([bar["beatsInBar"] for bar in a["rhythm"]["bars"] if not bar["incomplete"]])
+        true_meter = runs([bar["beats"] for bar in truth["bars"]])
         tempo = "; ".join(f"{s['fromBar']}-{s['toBar']}:{s['bpm']:.1f}" for s in a["rhythm"]["tempoSections"])
         true_tempo = "; ".join(f"{t['fromBar']}:{t['bpm']}" for t in truth["tempo"])
         keys_ok, keys_text, true_keys = score_keys(truth, a)

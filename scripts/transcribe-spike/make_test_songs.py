@@ -62,6 +62,12 @@ def hat(dur=0.06):
     return 0.25 * noise * np.exp(-t * 70)
 
 
+def crash(dur=1.2):
+    t = np.arange(int(dur * SR)) / SR
+    noise = np.diff(RNG.normal(size=t.size + 1))
+    return 0.5 * noise * np.exp(-t * 3.5)
+
+
 def add(buf, sig, at, gain=1.0):
     i = int(round(at * SR))
     if i >= buf.size:
@@ -99,14 +105,18 @@ def render(song):
                 beats.append(round(t, 4))
                 t += spb
             bars.append({"bar": bar_index + 1, "start": round(bar_start, 4), "end": round(t, 4),
-                         "beats": section["beats_per_bar"], "bpm": section["bpm"], "chord": chord})
+                         "beats": section["beats_per_bar"], "bpm": section["bpm"], "chord": chord,
+                         "push": section.get("push", False)})
             bar_index += 1
     total = t + 2.0
     n = int(total * SR)
     drums, bass, harm = np.zeros(n), np.zeros(n), np.zeros(n)
     style = song["style"]
 
-    for bar in bars:
+    for k, bar in enumerate(bars):
+        if style in ("push", "funk"):
+            render_syncopated(style, bars, k, drums, bass, harm, detune)
+            continue
         bpb, spb = bar["beats"], 60.0 / bar["bpm"]
         root, pcs = chord_pcs(bar["chord"])
         for b in range(bpb):
@@ -157,12 +167,76 @@ def render(song):
         delayed[k:] += g * mix[:-k]
     mix = mix + delayed
     mix /= np.max(np.abs(mix)) * 1.12
+    for bar in bars:
+        del bar["push"]
     return mix.astype(np.float32), {
         "name": song["name"], "sampleRate": SR, "duration": round(total, 3), "key": song["key"],
         "keys": song.get("keys", [{"fromBar": 1, "key": song["key"]}]),
         "detuneCents": song.get("detune_cents", 0), "beats": beats, "downbeats": downbeats,
         "bars": bars, "tempo": tempo, "meter": meter,
     }
+
+
+def strum(harm, pcs, at, dur, detune, gain=0.35):
+    voicing = sorted({52 + ((p - 4) % 12) for p in pcs} | {64 + ((p - 4) % 12) for p in pcs[:3]})
+    for i, midi in enumerate(voicing):
+        add(harm, pluck(hz(midi) * detune, dur, decay=3.0 if dur < 0.4 else 1.6), at + i * 0.008, gain)
+
+
+def render_syncopated(style, bars, k, drums, bass, harm, detune):
+    """4/4 bars that hide the downbeat.
+
+    push: rock with the next chord pushed onto the "and" of 4 (kick, crash, chord), so a
+    pushed bar's beat 1 is not struck at all. funk: 16th-note hats, a kick on "the one" but
+    chord stabs and bass on 16th off-beats, with each chord change a 16th early.
+    """
+    bar = bars[k]
+    spb = 60.0 / bar["bpm"]
+    at = lambda beat: bar["start"] + beat * spb  # noqa: E731 - beat in the bar, from 0
+    root, pcs = chord_pcs(bar["chord"])
+    nxt = bars[k + 1] if k + 1 < len(bars) else None
+    n_root, n_pcs = chord_pcs(nxt["chord"]) if nxt else (None, [])
+    pushed_into = k > 0 and bar["push"]  # this bar's chord already arrived on the last "and"
+    pushing = nxt is not None and nxt["push"]
+    bass_of = lambda r: 36 + r if r < 8 else 24 + r  # noqa: E731
+    if style == "push":
+        for e in range(8):
+            add(drums, hat(), at(e / 2), 0.55 if e % 2 == 0 else 0.3)
+        for beat in (1, 3):
+            add(drums, snare(), at(beat), 0.8)
+        kicks = [1.5, 2] + ([] if pushed_into else [0])
+        for beat in kicks:
+            add(drums, kick(), at(beat), 1.0)
+        if not pushed_into:
+            add(bass, pluck(hz(bass_of(root)) * detune, spb * 1.4, bright=0.6, decay=1.2), at(0), 0.9)
+            strum(harm, pcs, at(0), spb * 1.4, detune)
+        add(bass, pluck(hz(bass_of(root)) * detune, spb * 0.45, bright=0.6, decay=2.0), at(1.5), 0.8)
+        add(bass, pluck(hz(bass_of(root)) * detune, spb * 1.4, bright=0.6, decay=1.2), at(2), 0.9)
+        strum(harm, pcs, at(1.5), spb * 0.45, detune, 0.3)
+        strum(harm, pcs, at(2), spb * 1.4, detune)
+        if pushing:
+            add(drums, kick(), at(3.5), 1.0)
+            add(drums, crash(), at(3.5), 0.9)
+            add(bass, pluck(hz(bass_of(n_root)) * detune, spb * 2.0, bright=0.6, decay=1.0), at(3.5), 0.9)
+            strum(harm, n_pcs, at(3.5), spb * 2.0, detune, 0.4)
+    else:  # funk
+        for e in range(16):
+            add(drums, hat(0.04), at(e / 4), 0.45 if e % 4 == 0 else 0.25 if e % 2 == 0 else 0.15)
+        for beat in (0, 0.75, 2.5):
+            add(drums, kick(0.25), at(beat), 1.0)
+        for beat in (1, 3):
+            add(drums, snare(), at(beat), 0.85)
+        for beat in (1.75, 3.25):
+            add(drums, snare(0.1), at(beat), 0.15)
+        for beat in (0.75, 1.5, 2.5, 3.0):
+            add(bass, pluck(hz(bass_of(root)) * detune, spb * 0.4, bright=0.8, decay=3.0), at(beat), 0.85)
+        if not pushed_into:
+            add(bass, pluck(hz(bass_of(root)) * detune, spb * 0.4, bright=0.8, decay=3.0), at(0), 0.85)
+        for beat in (0.5, 1.25, 2.25, 2.75, 3.5):
+            strum(harm, pcs, at(beat), spb * 0.2, detune, 0.3)
+        if pushing:
+            add(bass, pluck(hz(bass_of(n_root)) * detune, spb * 0.5, bright=0.8, decay=3.0), at(3.75), 0.85)
+            strum(harm, n_pcs, at(3.75), spb * 0.5, detune, 0.35)
 
 
 SONGS = [
@@ -200,6 +274,18 @@ SONGS = [
     {"name": "key-borrowed-bVII-C-one-key", "style": "pop", "key": "C major",
      "sections": [{"bpm": 120, "beats_per_bar": 4,
                    "bars": ["C:maj", "G:maj", "A:min", "F:maj", "C:maj", "Bb:maj", "F:maj", "C:maj"] * 3}]},
+    # Syncopated 4/4 (the bars must stay 4/4) and one real 2/4 bar (which should be found)
+    {"name": "syncopated-push-128-Em", "style": "push", "key": "E minor",
+     "sections": [{"bpm": 128, "beats_per_bar": 4, "bars": ["E:min", "C:maj", "G:maj", "D:maj"] * 2},
+                  {"bpm": 128, "beats_per_bar": 4, "push": True, "bars": ["E:min", "C:maj", "G:maj", "D:maj"] * 4},
+                  {"bpm": 128, "beats_per_bar": 4, "bars": ["E:min", "C:maj", "G:maj", "D:maj"] * 2}]},
+    {"name": "syncopated-funk-100-Am", "style": "funk", "key": "A minor",
+     "sections": [{"bpm": 100, "beats_per_bar": 4, "push": True,
+                   "bars": ["A:min7", "A:min7", "D:7", "D:7"] * 4}]},
+    {"name": "pop-4-4-with-one-2-4-bar", "style": "pop", "key": "C major",
+     "sections": [{"bpm": 120, "beats_per_bar": 4, "bars": ["C:maj", "G:maj", "A:min", "F:maj"] * 2},
+                  {"bpm": 120, "beats_per_bar": 2, "bars": ["G:maj"]},
+                  {"bpm": 120, "beats_per_bar": 4, "bars": ["C:maj", "G:maj", "A:min", "F:maj"] * 2}]},
 ]
 
 if __name__ == "__main__":

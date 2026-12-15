@@ -9,7 +9,7 @@ files in `public/models/`. The app doesn't need any of this to run. See
 
 | File | What it does |
 | --- | --- |
-| `make_test_songs.py` | Synthesises eleven test songs, each with a ground-truth JSON. Six ~35 s songs: pop in 4/4, the same song tuned 30 ¢ flat, a waltz, a tempo change from 100 to 140 BPM, 5/4, and distorted Drop A power chords. Five 37–67 s key songs: C → D♭, a chorus in C between verses in A, A minor → A major, and two that must keep one key (an A minor verse with a C major chorus, and borrowed B♭ chords in C) |
+| `make_test_songs.py` | Synthesises fourteen test songs, each with a ground-truth JSON. Six ~35 s songs: pop in 4/4, the same song tuned 30 ¢ flat, a waltz, a tempo change from 100 to 140 BPM, 5/4, and distorted Drop A power chords. Five 37–67 s key songs: C → D♭, a chorus in C between verses in A, A minor → A major, and two that must keep one key (an A minor verse with a C major chorus, and borrowed B♭ chords in C). Three meter songs: a rock chorus pushed on the "and" of 4, 16th-note funk (both must stay 4/4), and a pop song with one real 2/4 bar |
 | `export_beat_small.py` | Exports the Beat This! `small0` checkpoint to ONNX (`beat-this-small0.onnx`) and checks it against PyTorch |
 | `export_chords.py` | Exports lv-chordia's chord network to ONNX: seed 0 alone (`chords-s0.onnx`) and the 5-seed average (`chords-ens5.onnx`) |
 | `reference.py` | Runs the original Python models on every song and writes `NAME.reference.json` and `NAME.cqt.npy` |

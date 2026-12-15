@@ -315,7 +315,7 @@ export interface MeterCheck {
   beatsPerBar: number;
   /** Mean evidence on that grid's downbeats minus elsewhere */
   contrast: number;
-  /** True when the bars were counted (not taken from the tracker's downbeats) */
+  /** True when the bars were counted (always, now; the tracker's own downbeats are not used) */
   counted: boolean;
   /** True when the time signature was fixed by the caller */
   forced: boolean;
@@ -352,11 +352,75 @@ const BAR_LENGTHS = [2, 3, 4, 5, 6, 7, 8];
  * clearly move; one accented beat 4 never pays for it.
  */
 export const METER_CHANGE_PENALTY = 6;
-/** Extra cost for each bar outside the main time signature */
-const OFF_METER_BAR_PENALTY = 0.5;
+/** Largest score one beat can add or take away for starting a bar */
+export const DOWNBEAT_SCORE_CAP = 2;
+/**
+ * Extra cost for each bar outside the main time signature. At least what one
+ * beat can gain: otherwise a stretch with strong half-bar accents (chords
+ * changing every two beats, a half-time backbeat) reads as 2/4, and bars with
+ * a silent pushed downbeat merge into 8/4. A real section in another time
+ * signature gains far more than this, because the main grid misplaces every
+ * bar line in it.
+ */
+const OFF_METER_BAR_PENALTY = DOWNBEAT_SCORE_CAP;
 /** Effectively forbids any change when the time signature is fixed */
 const FORCED_CHANGE_PENALTY = 1e9;
-const EVIDENCE_FLOOR = 0.03;
+
+/**
+ * How much each beat looks like a downbeat, measured against this song's own
+ * evidence: the typical evidence on the main grid's downbeats and on its other
+ * beats (best phase), and a straight line between them (the log-likelihood
+ * ratio of two normal distributions with one spread), capped at ±2.
+ * Positive: more like a downbeat than an ordinary beat of this song.
+ *
+ * Raw log-probabilities can't be used: in a song where all evidence is weak
+ * (below 0.5), every bar line would cost score, so longer bars would always
+ * look better, and bars of 6–8 beats crept in wherever a change paid for
+ * itself.
+ */
+export function downbeatScores(evidence: number[], mainBeatsPerBar: number): Float64Array {
+  const n = evidence.length;
+  const scores = new Float64Array(n);
+  if (n < 2 * mainBeatsPerBar) return scores;
+  let best = { contrast: -Infinity, phase: 0 };
+  for (let phase = 0; phase < mainBeatsPerBar; phase++) {
+    let on = 0;
+    let onCount = 0;
+    let off = 0;
+    evidence.forEach((e, i) => {
+      if ((i - phase) % mainBeatsPerBar === 0) {
+        on += e;
+        onCount++;
+      } else off += e;
+    });
+    const contrast = on / Math.max(1, onCount) - off / Math.max(1, n - onCount);
+    if (contrast > best.contrast) best = { contrast, phase };
+  }
+  let down = 0;
+  let downCount = 0;
+  let other = 0;
+  evidence.forEach((e, i) => {
+    if ((i - best.phase) % mainBeatsPerBar === 0) {
+      down += e;
+      downCount++;
+    } else other += e;
+  });
+  const meanDown = down / Math.max(1, downCount);
+  const meanOther = other / Math.max(1, n - downCount);
+  if (!(meanDown > meanOther)) return scores; // no downbeat pattern at all: count evenly
+  let squares = 0;
+  evidence.forEach((e, i) => {
+    const mean = (i - best.phase) % mainBeatsPerBar === 0 ? meanDown : meanOther;
+    squares += (e - mean) ** 2;
+  });
+  const variance = Math.max(1e-4, squares / n);
+  const middle = (meanDown + meanOther) / 2;
+  const slope = (meanDown - meanOther) / variance;
+  evidence.forEach((e, i) => {
+    scores[i] = Math.max(-DOWNBEAT_SCORE_CAP, Math.min(DOWNBEAT_SCORE_CAP, slope * (e - middle)));
+  });
+  return scores;
+}
 
 /**
  * Counts bars over the beats (Viterbi over bar length × position in the bar).
@@ -377,10 +441,8 @@ export function countBars(
     for (let pos = 0; pos < len; pos++) states.push({ len, pos });
   const S = states.length;
   const barEnds = states.flatMap((st, k) => (st.pos === st.len - 1 ? [k] : []));
-  const clamp = (e: number) =>
-    Math.min(1 - EVIDENCE_FLOOR, Math.max(EVIDENCE_FLOOR, e));
-  const emit = (i: number, pos: number) =>
-    pos === 0 ? Math.log(clamp(evidence[i])) : Math.log(1 - clamp(evidence[i]));
+  const downbeat = downbeatScores(evidence, mainBeatsPerBar);
+  const emit = (i: number, pos: number) => (pos === 0 ? downbeat[i] : 0);
   const lengthCost = (len: number) =>
     len === mainBeatsPerBar ? 0 : changePenalty;
 
@@ -425,7 +487,7 @@ export function countBars(
 /**
  * Bars from the beats. The beat tracker's own downbeats wander in syncopated
  * or odd-meter music (bars of 3+1 beats where the song is in 4, or bars of
- * one to three beats in 5/4), so over steady beats the bars are counted
+ * one to three beats in 5/4), so the bars are counted
  * instead: find the main time signature from per-beat downbeat evidence
  * (downbeat activation and chord changes), then count bars in it, changing
  * only where the evidence insists. Pass beatsPerBar to fix the time signature.
@@ -480,11 +542,11 @@ export function checkMeter(
   if (!Number.isFinite(main.contrast))
     return { downbeats: downbeatTimes, check: null };
 
-  // Counting only makes sense over steady beats: where the beat tracking
-  // itself breaks down (beats doubled or dropped) keep the tracker's bars,
-  // unless the caller fixed the time signature.
+  // Always count: the tracker's own downbeats wander in syncopated music
+  // (bars of one and two beats in a 4/4 song). Steadiness is kept for the
+  // report: where beats are doubled or dropped, bars there can be off too.
   const steadiness = beatSteadiness(beats);
-  const counted = beatsPerBar !== undefined || steadiness >= 0.9;
+  const counted = true;
   const check: MeterCheck = {
     regularity,
     steadiness,
@@ -494,7 +556,6 @@ export function checkMeter(
     forced: beatsPerBar !== undefined,
     meterChanges: 0,
   };
-  if (!counted) return { downbeats: downbeatTimes, check };
   const barStarts = countBars(
     evidence,
     main.n,

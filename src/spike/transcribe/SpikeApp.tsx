@@ -120,6 +120,29 @@ function Select<T extends string>(props: {
 /** Smallest tempo range the chart shows, so a steady song draws flat */
 const CHART_MIN_SPAN_BPM = 24;
 
+/** Bars outside the main time signature, for the report */
+function oddBarsText(analysis: TranscriptionAnalysis): string {
+  const r = analysis.rhythm;
+  const odd = r.bars.filter((b) => !b.incomplete && b.beatsInBar !== r.beatsPerBar);
+  if (odd.length === 0) return "none";
+  const listed = odd.slice(0, 16).map((b) => `${b.number} (${b.beatsInBar}/4)`).join(", ");
+  return odd.length > 16 ? `${listed} and ${odd.length - 16} more` : listed;
+}
+
+/** Per-beat downbeat evidence as one digit per beat, "|" before each bar: lets the bar counting be replayed */
+function beatEvidenceText(analysis: TranscriptionAnalysis): string {
+  const r = analysis.rhythm;
+  const barStarts = new Set<number>();
+  let beat = r.pickupBeats.length;
+  for (const bar of r.bars) {
+    barStarts.add(beat);
+    beat += bar.beatsInBar;
+  }
+  return analysis.meterEvidence
+    .map((e, i) => `${barStarts.has(i) ? "|" : ""}${Math.min(9, Math.max(0, Math.floor(e * 10)))}`)
+    .join("");
+}
+
 function TempoChart({ analysis }: { analysis: TranscriptionAnalysis }) {
   const { tempoSections, mainBpm } = analysis.rhythm;
   const bars = analysis.rhythm.bars.filter((b) => !b.incomplete);
@@ -361,6 +384,8 @@ export function SpikeApp() {
       `Time signature: ${r.timeSignature}; sections ${r.meterSections.map((m) => `bars ${m.fromBar}-${m.toBar} ${m.timeSignature}`).join("; ")}`,
       `Chord check: ${analysis.chordModelCheck.windows} windows, ${analysis.chordModelCheck.fallbackWindows} rerun on CPU, ${analysis.chordModelCheck.badFrames} bad frames`,
       `Meter check: ${analysis.meterCheck ? `${analysis.meterCheck.beatsPerBar}/4 ${analysis.meterCheck.forced ? "(set)" : `(contrast ${analysis.meterCheck.contrast.toFixed(2)})`}, ${analysis.meterCheck.counted ? `bars counted, ${analysis.meterCheck.meterChanges} changes` : "tracker's bars"}, tracker regular ${analysis.meterCheck.regularity.toFixed(2)}, steady ${analysis.meterCheck.steadiness.toFixed(2)}` : "n/a"}`,
+      `Odd bars: ${oddBarsText(analysis)}`,
+      `Beat evidence (0-9 per beat, | = bar line): ${beatEvidenceText(analysis)}`,
       `Key: ${analysis.keys.slice(0, 3).map((k) => `${k.name} (${k.score.toFixed(2)})`).join(", ")}`,
       `Key sections: ${analysis.keySections.map((k) => `bars ${k.fromBar}-${k.toBar} ${k.key.name}${analysis.keySections.length > 1 ? ` (lead ${k.margin.toFixed(2)})` : ""}`).join("; ")}`,
       `Tuning: ${analysis.tuning.cents > 0 ? "+" : ""}${analysis.tuning.cents} cents (A = ${analysis.tuning.referenceHz} Hz)`,

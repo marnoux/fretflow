@@ -195,8 +195,10 @@ Known gaps, for later phases:
   power chords".
 - **The small beat model fails on the tempo change.** Its beats fall apart
   after the jump to 140 BPM. The full model handles it.
-- **Meter changes inside a song** are kept as the tracker reports them. The
-  steady-grid check only replaces bars when the whole song is irregular.
+- **A single odd bar in a song with weak downbeat evidence** (a 2/4 bar
+  inside 4/4) is usually missed. The bar lines after it then sit two beats
+  off. Strong evidence still finds it. A "move bar 1" fix in Phase 2 covers
+  the rest.
 - All of this is synthetic audio. The real test set (see Testing) decides
   Phases 2–4.
 
@@ -234,8 +236,7 @@ beat model works in 30 s windows.
   derailed by an invalid value.
 - The meter came out as a patchwork (bars of 3+1, runs of 2/4) in a song you
   can count in 4/4 throughout. The beat model's downbeats also fire on
-  accented beat 4s and half bars. The bars are now counted instead (when
-  the beats are steady). The counter finds the main time signature from
+  accented beat 4s and half bars. The bars are now counted instead. The counter finds the main time signature from
   downbeat activation and chord changes together, counts in it, and starts a
   bar of another length only where the evidence of the following bars
   demands it: a one-bar 2/4 costs two changes. On simulated evidence shaped
@@ -275,6 +276,42 @@ beat model works in 30 s windows.
   - The small beat model still fails after the tempo change (see Known
     gaps): it now shows 193 BPM there instead of hiding the problem in one
     "99.6 BPM" section.
+
+- 4/4 songs were still broken into odd bars ("nonsense") after counting.
+  The cause was the scoring, made worse by syncopation:
+  - The counter scored each bar line by the log of its evidence. When a
+    song's downbeat evidence is weak overall (your song's contrast was 0.19,
+    and most beats were below 0.5), every bar line *cost* score. Longer bars
+    always looked better, and bars of 5–8 beats crept in wherever a change
+    paid for itself. Syncopation then chose where.
+  - Songs whose beats were under 90 % steady still used the beat tracker's
+    own bar lines, which is where bars of one and two beats came from.
+
+  The fixes:
+  - Each beat is scored against the song's own evidence: how much more it
+    looks like a downbeat than an ordinary beat of this song. The scale comes
+    from the main grid's downbeats and other beats, and each beat's score is
+    capped at ±2.
+  - A bar outside the main time signature costs at least what one beat can
+    gain. Half-bar accents (chords every two beats, a half-time backbeat)
+    can't turn into 2/4, and a pushed downbeat can't merge two bars into
+    8/4. A real section in another time signature still pays for itself.
+  - Bars are always counted. The beat tracker's own bar lines are no longer
+    used.
+  - A chord pushed onto the "and" before a beat counts as a change on that
+    beat. Before, it fell between the half-beat windows on either side and
+    counted for neither.
+  - The copied report now lists the odd bars, and the per-beat evidence as
+    one digit per beat, so a song's bar counting can be replayed exactly.
+
+  Tests:
+  - Two new syncopated 4/4 songs stay 4/4 with both beat models: a rock
+    chorus pushed on the "and" of 4 with beat 1 not struck, and 16th-note
+    funk. A pop song with one real 2/4 bar is still counted exactly.
+  - Simulated weak evidence like your song's, with syncopated and half-time
+    stretches, over 20 random songs: before, every song broke, with about 51
+    odd bars in 120. Now none break.
+  - All 14 test songs keep the right meter, key and chords.
 
 **Key changes** (pulled forward from Phase 3, because you asked about them):
 
