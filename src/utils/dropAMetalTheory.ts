@@ -502,6 +502,83 @@ function resolveShapeStyle(
   return { signature, ...fb };
 }
 
+export interface ChunkPositionAnchor {
+  /** Starting fret on the chain-anchor string (e.g. 6th string E in Drop A or Standard) */
+  fret: number;
+  /** 1-based position index among the scale's positions in this view */
+  positionIndex: number;
+  /** Pitch class of the starting note */
+  pitchClass: PitchClass;
+  /** Formatted note name (e.g., "A", "C", "F♯") */
+  noteName: string;
+  /** Scale degree label (e.g., "1", "♭3", "5") */
+  degreeLabel: string;
+  /** True when this position starts on the scale root */
+  isRoot: boolean;
+}
+
+/**
+ * Returns the low-to-high string index where the ascending 3NPS/2NPS chain begins.
+ * In drop tunings (e.g., 7-string Drop A or 6-string Drop D), starts on the string above
+ * the dropped bottom string and mirrors the upper octave string back onto the bottom string.
+ */
+export function getChunkChainStartStringIdx(tuning: TuningConfig): number {
+  const dropMirror = getDropMirrorPair(tuning);
+  return dropMirror &&
+    dropMirror.lowerStringIdx === 0 &&
+    tuning.midiNotes.length >= 3
+    ? 1
+    : 0;
+}
+
+/**
+ * Maximum usable anchor fret for Chunked 3NPS positions:
+ * - On 12-fret view, allow 0..11 so all first-octave scale-degree positions are reachable.
+ * - On 24-fret view, allow up to maxFrets - 5 (fret 19) so every upper-octave box fits in full.
+ */
+export function getMaxChunkAnchorFret(maxFrets: number): number {
+  if (maxFrets <= 12) {
+    return Math.min(11, Math.max(0, maxFrets));
+  }
+  return Math.max(0, maxFrets - 5);
+}
+
+/**
+ * Computes all valid scale-degree starting frets for 3NPS / 2NPS chunked positions
+ * along the active tuning's chain-anchor string within `0..getMaxChunkAnchorFret(maxFrets)`.
+ */
+export function getChunkedPositionAnchors(params: {
+  rootPc: PitchClass;
+  scale: ScaleDefinition;
+  tuning: TuningConfig;
+  maxFrets: number;
+}): ChunkPositionAnchor[] {
+  const { rootPc, scale, tuning, maxFrets } = params;
+  const startChainIdx = getChunkChainStartStringIdx(tuning);
+  const openMidi = tuning.midiNotes[startChainIdx];
+  if (openMidi === undefined) return [];
+
+  const scalePcs = new Set(getScalePitchClasses(rootPc, scale));
+  const preferFlats = shouldUseFlats(rootPc, scale);
+  const maxAnchor = getMaxChunkAnchorFret(maxFrets);
+
+  const anchors: ChunkPositionAnchor[] = [];
+  for (let fret = 0; fret <= maxAnchor; fret += 1) {
+    const pc = midiToPitchClass(openMidi + fret);
+    if (!scalePcs.has(pc)) continue;
+    const semitone = ((pc - rootPc) % 12 + 12) % 12;
+    anchors.push({
+      fret,
+      positionIndex: anchors.length + 1,
+      pitchClass: pc,
+      noteName: formatPitchClass(pc, preferFlats),
+      degreeLabel: SEMITONE_DEGREE_SHORT[semitone] ?? `${semitone}`,
+      isRoot: semitone === 0,
+    });
+  }
+  return anchors;
+}
+
 /**
  * Computes a one-spot Chunked Position (3NPS for 7-note scales, 2NPS for 5-note pentatonics)
  * starting near `anchorFret`.
@@ -536,10 +613,7 @@ export function computeChunkedPosition(params: {
     bBumpLowerStringIndices.length > 0 ? bBumpLowerStringIndices[0] : Infinity;
 
   const dropMirror = getDropMirrorPair(tuning);
-  const startChainIdx =
-    dropMirror && dropMirror.lowerStringIdx === 0 && midiNotes.length >= 3
-      ? 1 // Start ascending 3NPS chain on 6th string (E2) in Drop A, then mirror 5th onto 7th!
-      : 0;
+  const startChainIdx = getChunkChainStartStringIdx(tuning);
 
   const fretsByString = new Map<number, number[]>();
 
@@ -568,7 +642,9 @@ export function computeChunkedPosition(params: {
 
     if (frets.length > 0) {
       fretsByString.set(sIdx, frets);
-      nextMinMidi = openMidi + frets[frets.length - 1] + 1;
+    }
+    if (pickedMidis.length > 0) {
+      nextMinMidi = pickedMidis[pickedMidis.length - 1] + 1;
     }
   }
 

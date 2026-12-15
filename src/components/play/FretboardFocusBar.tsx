@@ -31,8 +31,11 @@ import {
   computeChunkedPosition,
   computeInlayAlignmentSummaries,
   computeOctavePaths,
+  getChunkChainStartStringIdx,
+  getChunkedPositionAnchors,
   getChunkedPositionPlaybackNotes,
   getDropMirrorPair,
+  getMaxChunkAnchorFret,
   getSingleStringFretMap,
 } from "../../utils/dropAMetalTheory";
 import { formatRootName } from "../../utils/musicTheory";
@@ -144,9 +147,10 @@ export function FretboardFocusBar({
     0,
     Math.min(maxStartFret, display.islandStartFret),
   );
+  const maxChunkAnchor = getMaxChunkAnchorFret(display.fretCount);
   const safeChunkAnchor = Math.max(
     0,
-    Math.min(Math.max(0, display.fretCount - 5), display.chunkAnchorFret),
+    Math.min(maxChunkAnchor, display.chunkAnchorFret),
   );
 
   // Adjacent 1-, 2-, or 3-string sets ordered low-to-high
@@ -190,6 +194,16 @@ export function FretboardFocusBar({
         })
       : null;
 
+  const chunkAnchors =
+    display.focusOverlay === "chunks"
+      ? getChunkedPositionAnchors({
+          rootPc,
+          scale: activeScale,
+          tuning,
+          maxFrets: display.fretCount,
+        })
+      : [];
+
   const chunkSummary =
     display.focusOverlay === "chunks"
       ? computeChunkedPosition({
@@ -200,6 +214,21 @@ export function FretboardFocusBar({
           maxFrets: display.fretCount,
         })
       : null;
+
+  const chunkStartChainIdx = getChunkChainStartStringIdx(tuning);
+  const activeChunkAnchorFret =
+    chunkSummary?.byString.get(chunkStartChainIdx)?.frets[0] ?? safeChunkAnchor;
+  const activeChunkAnchorIdx = chunkAnchors.findIndex(
+    (anchor) => anchor.fret === activeChunkAnchorFret,
+  );
+  const prevChunkAnchor =
+    activeChunkAnchorIdx > 0
+      ? chunkAnchors[activeChunkAnchorIdx - 1]
+      : ([...chunkAnchors].reverse().find((a) => a.fret < activeChunkAnchorFret) ?? null);
+  const nextChunkAnchor =
+    activeChunkAnchorIdx >= 0 && activeChunkAnchorIdx < chunkAnchors.length - 1
+      ? chunkAnchors[activeChunkAnchorIdx + 1]
+      : (chunkAnchors.find((a) => a.fret > activeChunkAnchorFret) ?? null);
 
   const chunkPlaybackNotes = chunkSummary
     ? getChunkedPositionPlaybackNotes(chunkSummary, tuning, rootPc)
@@ -523,26 +552,57 @@ export function FretboardFocusBar({
             <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
               Position:
             </span>
-            {QUICK_FRET_ANCHORS.filter(
-              (f) => f <= Math.max(0, display.fretCount - 5),
-            ).map((f) => {
-              const active = safeChunkAnchor === f;
+            <button
+              type="button"
+              aria-label="Previous 3NPS position"
+              disabled={!prevChunkAnchor}
+              onClick={() =>
+                prevChunkAnchor &&
+                onUpdateDisplay({ chunkAnchorFret: prevChunkAnchor.fret })
+              }
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 disabled:opacity-35 touch-manipulation"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            {chunkAnchors.map((anchor) => {
+              const active = activeChunkAnchorFret === anchor.fret;
               return (
                 <button
-                  key={f}
+                  key={anchor.fret}
                   type="button"
-                  onClick={() => onUpdateDisplay({ chunkAnchorFret: f })}
+                  onClick={() => onUpdateDisplay({ chunkAnchorFret: anchor.fret })}
                   aria-pressed={active}
-                  className={`h-7 rounded-lg border px-2 font-mono text-[11px] font-semibold transition-colors touch-manipulation ${
+                  title={`Pos ${anchor.positionIndex} · Fret ${anchor.fret === 0 ? "0 (Open)" : anchor.fret} — ${anchor.noteName} (${anchor.isRoot ? "Root" : `deg ${anchor.degreeLabel}`})`}
+                  className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 font-mono text-[11px] font-semibold transition-colors touch-manipulation ${
                     active
                       ? "border-amber-400/70 bg-amber-400/20 text-amber-100"
-                      : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
+                      : anchor.isRoot
+                        ? "border-amber-500/35 bg-zinc-950 text-amber-200/90 hover:border-amber-400/60 hover:text-amber-100"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200"
                   }`}
                 >
-                  {f === 0 ? "Open" : `Pos ${f}`}
+                  <span>{anchor.fret === 0 ? "Open" : anchor.fret}</span>
+                  {anchor.isRoot && (
+                    <span
+                      className="h-1.5 w-1.5 rounded-full bg-amber-400"
+                      aria-hidden="true"
+                    />
+                  )}
                 </button>
               );
             })}
+            <button
+              type="button"
+              aria-label="Next 3NPS position"
+              disabled={!nextChunkAnchor}
+              onClick={() =>
+                nextChunkAnchor &&
+                onUpdateDisplay({ chunkAnchorFret: nextChunkAnchor.fret })
+              }
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700 disabled:opacity-35 touch-manipulation"
+            >
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
             <button
               id="btn-play-chunk-notes"
               type="button"
@@ -557,7 +617,7 @@ export function FretboardFocusBar({
               title={
                 isPlayingChunkNotes
                   ? "Stop playing highlighted notes"
-                  : `Play highlighted ${safeChunkAnchor === 0 ? "Open" : `Pos ${safeChunkAnchor}`} notes low to high`
+                  : `Play highlighted ${activeChunkAnchorFret === 0 ? "Open" : `Fret ${activeChunkAnchorFret}`} notes low to high`
               }
               className={`ml-1 inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-semibold transition-colors touch-manipulation disabled:opacity-40 ${
                 isPlayingChunkNotes

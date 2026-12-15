@@ -440,7 +440,7 @@ export function sanitizeScalePlayerState(
         clamp(
           rawDisplay.chunkAnchorFret,
           0,
-          17,
+          19,
           defaults.display.chunkAnchorFret,
         ),
       ),

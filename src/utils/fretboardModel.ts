@@ -37,6 +37,7 @@ import {
   computeOctavePaths,
   getDropBarreFretForPitchClass,
   getDropMirrorPair,
+  getMaxChunkAnchorFret,
   getScaleColorTargets,
   hasDropPowerBarreTuning,
   type ChunkedPositionResult,
@@ -748,7 +749,7 @@ export function buildFretboardModel(params: FretboardModelParams): FretboardMode
   const isFullSingleStringIsland = safeIslandSpan === 1;
   const safeChunkAnchor = Math.max(
     0,
-    Math.min(Math.max(0, totalFrets - 5), display.chunkAnchorFret),
+    Math.min(getMaxChunkAnchorFret(totalFrets), display.chunkAnchorFret),
   );
 
   const chunkedPosition =
