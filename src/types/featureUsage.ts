@@ -46,6 +46,7 @@ export type FeatureId =
   | "practice.metronome"
   | "practice.bpm_ladder"
   | "practice.speed_burst"
+  | "practice.tempo_ramp"
   | "practice.metal_warmups"
   | "practice.metal_constraints"
   | "practice.projects"

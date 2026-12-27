@@ -352,8 +352,9 @@ export function scheduleClickStep(
 export function playLadderUpChime(
   ctx: AudioContext,
   destination: AudioNode,
+  atTime?: number,
 ): void {
-  const now = ctx.currentTime + 0.01;
+  const now = atTime !== undefined ? Math.max(ctx.currentTime, atTime) : ctx.currentTime + 0.01;
   const notes = [659.25, 987.77]; // E5 -> B5
   notes.forEach((freq, idx) => {
     const start = now + idx * 0.085;
@@ -379,8 +380,10 @@ export function playLadderUpChime(
 export function playSprintCompleteChime(
   ctx: AudioContext,
   destination: AudioNode,
+  atTime?: number,
 ): void {
-  const now = ctx.currentTime + 0.02;
+  const now =
+    atTime !== undefined ? Math.max(ctx.currentTime, atTime) : ctx.currentTime + 0.02;
   const notes = [523.25, 659.25, 783.99]; // C5 -> E5 -> G5
   notes.forEach((freq, idx) => {
     const start = now + idx * 0.14;

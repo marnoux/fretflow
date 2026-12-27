@@ -20,6 +20,7 @@ import type {
   PracticeBucket,
   PracticeGrooveStyle,
   TempoMode,
+  TempoRampConfig,
 } from "./types/practice";
 import type { PitchClass } from "./types/scalePlayer";
 import {
@@ -49,6 +50,7 @@ import { VisualTimerRing } from "./components/timer/VisualTimerRing";
 import { MicroSprintCircuitCard } from "./components/timer/MicroSprintCircuitCard";
 import { HyperfocusModal } from "./components/timer/HyperfocusModal";
 import { TempoEngine } from "./components/tempo/TempoEngine";
+import { MetronomeDialog } from "./components/tempo/MetronomeDialog";
 import { BpmLadderControl } from "./components/tempo/BpmLadderControl";
 import { MetalDrillDeck } from "./components/practice/MetalDrillDeck";
 import { ProjectRotator } from "./components/projects/ProjectRotator";
@@ -194,6 +196,9 @@ function AuthenticatedApp() {
         metronome.setGrooveStyle(block.suggestedGroove);
       }
       metronome.updateBurstConfig({ enabled: Boolean(block.enableBurst) });
+      if (metronome.rampConfig.enabled) {
+        metronome.updateRampConfig({ enabled: false });
+      }
       if (autoStartTempo && !metronome.isPlaying) {
         metronome.start();
       }
@@ -341,6 +346,9 @@ function AuthenticatedApp() {
       metronome.setBpm(payload.bpm);
       metronome.setGrooveStyle(payload.groove);
       metronome.updateBurstConfig({ enabled: false });
+      if (metronome.rampConfig.enabled) {
+        metronome.updateRampConfig({ enabled: false });
+      }
       if (!metronome.isPlaying) {
         metronome.start();
       }
@@ -391,6 +399,9 @@ function AuthenticatedApp() {
       metronome.setBpm(action.bpm);
       metronome.setGrooveStyle(action.groove);
       metronome.updateBurstConfig({ enabled: Boolean(action.enableBurst) });
+      if (metronome.rampConfig.enabled) {
+        metronome.updateRampConfig({ enabled: false });
+      }
       if (!metronome.isPlaying) {
         metronome.start();
       }
@@ -467,6 +478,9 @@ function AuthenticatedApp() {
       if (metronome.burstConfig.enabled) {
         ids.push("practice.speed_burst");
       }
+      if (metronome.rampConfig.enabled) {
+        ids.push("practice.tempo_ramp");
+      }
     }
     if (recorder.isRecording) {
       ids.push("practice.riff_recorder");
@@ -476,6 +490,7 @@ function AuthenticatedApp() {
     isCircuitActive,
     metronome.burstConfig.enabled,
     metronome.isPlaying,
+    metronome.rampConfig.enabled,
     recorder.isRecording,
     timer.isPolishSprint,
     timer.isRunning,
@@ -492,19 +507,38 @@ function AuthenticatedApp() {
       if (metronome.burstConfig.enabled) {
         trackFeatureUse("practice.speed_burst");
       }
+      if (metronome.rampConfig.enabled) {
+        trackFeatureUse("practice.tempo_ramp");
+      }
     }
     metronome.togglePlay();
   }, [metronome, trackFeatureUse]);
 
+  const handleTrackedUpdateRampConfig = useCallback(
+    (patch: Partial<TempoRampConfig>) => {
+      if (patch.enabled === true && !metronome.rampConfig.enabled) {
+        trackFeatureUse("practice.tempo_ramp");
+      }
+      metronome.updateRampConfig(patch);
+    },
+    [metronome, trackFeatureUse],
+  );
+
   const handleTrackedCleanRep = useCallback(() => {
     trackFeatureUse("practice.bpm_ladder");
     signalPracticeActivity("practice");
+    if (metronome.rampConfig.enabled) {
+      metronome.updateRampConfig({ enabled: false });
+    }
     metronome.recordClean();
   }, [metronome, trackFeatureUse]);
 
   const handleTrackedMissRep = useCallback(() => {
     trackFeatureUse("practice.bpm_ladder");
     signalPracticeActivity("practice");
+    if (metronome.rampConfig.enabled) {
+      metronome.updateRampConfig({ enabled: false });
+    }
     metronome.recordMiss();
   }, [metronome, trackFeatureUse]);
 
@@ -745,6 +779,8 @@ function AuthenticatedApp() {
         targetBpm={activeProject?.targetBpm}
         burstConfig={metronome.burstConfig}
         burstStatus={metronome.burstStatus}
+        rampConfig={metronome.rampConfig}
+        rampStatus={metronome.rampStatus}
         onBpmChange={(nextBpm) => metronome.setBpm(nextBpm)}
         onTimeSignatureChange={metronome.setTimeSignature}
         onModeChange={(mode) => {
@@ -765,6 +801,8 @@ function AuthenticatedApp() {
           trackFeatureUse("practice.metronome");
           metronome.tapTempo();
         }}
+        onUpdateRampConfig={handleTrackedUpdateRampConfig}
+        onResetRamp={metronome.resetRamp}
       />
 
       <BpmLadderControl
@@ -1031,7 +1069,7 @@ function AuthenticatedApp() {
             {activeMobileTab !== "play" && activeMobileTab !== "train" && (
               <BottomPracticeBar
                 isTempoPlaying={metronome.isPlaying}
-                bpm={metronome.bpm}
+                bpm={metronome.effectiveBpm}
                 cleanStreak={metronome.cleanStreak}
                 repsRequired={state.preferences.bpmLadderRepsRequired}
                 isRecording={recorder.isRecording}
@@ -1050,6 +1088,46 @@ function AuthenticatedApp() {
             />
           </>
         }
+      />
+
+      <MetronomeDialog
+        activeMobileTab={activeMobileTab}
+        bpm={metronome.bpm}
+        effectiveBpm={metronome.effectiveBpm}
+        timeSignature={metronome.timeSignature}
+        mode={metronome.mode}
+        clickMode={metronome.clickMode}
+        grooveStyle={metronome.grooveStyle}
+        isPlaying={metronome.isPlaying}
+        activeBeat={metronome.activeBeat}
+        isMuted={metronome.isMuted}
+        targetBpm={activeProject?.targetBpm}
+        burstConfig={metronome.burstConfig}
+        burstStatus={metronome.burstStatus}
+        rampConfig={metronome.rampConfig}
+        rampStatus={metronome.rampStatus}
+        onBpmChange={(nextBpm) => metronome.setBpm(nextBpm)}
+        onTimeSignatureChange={metronome.setTimeSignature}
+        onModeChange={(mode) => {
+          trackFeatureUse("practice.metronome");
+          metronome.setMode(mode);
+        }}
+        onClickModeChange={(clickMode) => {
+          trackFeatureUse("practice.metronome");
+          metronome.setClickMode(clickMode);
+        }}
+        onGrooveStyleChange={(groove) => {
+          trackFeatureUse("practice.metronome");
+          metronome.setGrooveStyle(groove);
+        }}
+        onTogglePlay={handleTrackedToggleMetronome}
+        onToggleMute={metronome.toggleMute}
+        onTapTempo={() => {
+          trackFeatureUse("practice.metronome");
+          metronome.tapTempo();
+        }}
+        onUpdateRampConfig={handleTrackedUpdateRampConfig}
+        onResetRamp={metronome.resetRamp}
       />
 
       <QuickLogDrawer

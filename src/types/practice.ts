@@ -28,6 +28,33 @@ export interface SpeedBurstLiveStatus {
   cyclesCompleted: number;
 }
 
+export type TempoRampPaceMode = "bars" | "time";
+
+export type TempoRampEndBehavior = "hold" | "loop" | "stop";
+
+export interface TempoRampConfig {
+  enabled: boolean;
+  startBpm: number;
+  endBpm: number;
+  paceMode: TempoRampPaceMode;
+  stepBpm: number;
+  barsPerStep: number;
+  durationSeconds: number;
+  endBehavior: TempoRampEndBehavior;
+}
+
+export interface TempoRampLiveStatus {
+  effectiveBpm: number;
+  exactBpm: number;
+  progress: number;
+  barInRamp: number;
+  totalBarsEstimated: number;
+  estimatedDurationSeconds: number;
+  barsUntilNextStep: number;
+  reachedTarget: boolean;
+  cyclesCompleted: number;
+}
+
 export type TimeSignature = "4/4" | "3/4" | "6/8";
 
 export type MobileTab = "play" | "train" | "practice" | "projects" | "riffs";

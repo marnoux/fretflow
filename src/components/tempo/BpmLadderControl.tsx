@@ -42,7 +42,7 @@ export function BpmLadderControl({
 }: BpmLadderControlProps) {
   const { trackFeatureUse } = usePractice();
   const [celebrating, setCelebrating] = useState(false);
-  const [activeTab, setActiveTab] = useState<"ladder" | "burst">("ladder");
+  const activeTab: "ladder" | "burst" = burstConfig.enabled ? "burst" : "ladder";
 
   useEffect(() => {
     if (lastEvent?.type !== "level_up") {
@@ -93,7 +93,6 @@ export function BpmLadderControl({
             id="btn-speed-tab-ladder"
             type="button"
             onClick={() => {
-              setActiveTab("ladder");
               trackFeatureUse("practice.bpm_ladder");
               if (burstConfig.enabled) {
                 onUpdateBurstConfig({ enabled: false });
@@ -112,7 +111,6 @@ export function BpmLadderControl({
             id="btn-speed-tab-burst"
             type="button"
             onClick={() => {
-              setActiveTab("burst");
               trackFeatureUse("practice.speed_burst");
               if (!burstConfig.enabled) {
                 onUpdateBurstConfig({ enabled: true });

@@ -6,6 +6,8 @@ import {
   Pause,
   Play,
   Plus,
+  RotateCcw,
+  TrendingUp,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -15,6 +17,8 @@ import type {
   SpeedBurstConfig,
   SpeedBurstLiveStatus,
   TempoMode,
+  TempoRampConfig,
+  TempoRampLiveStatus,
   TimeSignature,
 } from "../../types/practice";
 import { getVisualBeatCount } from "../../utils/audioSynth";
@@ -33,6 +37,8 @@ interface TempoEngineProps {
   targetBpm?: number;
   burstConfig: SpeedBurstConfig;
   burstStatus: SpeedBurstLiveStatus;
+  rampConfig: TempoRampConfig;
+  rampStatus: TempoRampLiveStatus;
   onBpmChange: (bpm: number) => void;
   onTimeSignatureChange: (sig: TimeSignature) => void;
   onModeChange: (mode: TempoMode) => void;
@@ -41,6 +47,8 @@ interface TempoEngineProps {
   onTogglePlay: () => void;
   onToggleMute: () => void;
   onTapTempo: () => void;
+  onUpdateRampConfig: (patch: Partial<TempoRampConfig>) => void;
+  onResetRamp: () => void;
 }
 
 const TIME_SIGNATURES: readonly TimeSignature[] = ["4/4", "3/4", "6/8"];
@@ -87,6 +95,8 @@ export function TempoEngine({
   targetBpm,
   burstConfig,
   burstStatus,
+  rampConfig,
+  rampStatus,
   onBpmChange,
   onTimeSignatureChange,
   onModeChange,
@@ -95,11 +105,26 @@ export function TempoEngine({
   onTogglePlay,
   onToggleMute,
   onTapTempo,
+  onUpdateRampConfig,
+  onResetRamp,
 }: TempoEngineProps) {
   const beatCount = getVisualBeatCount(timeSignature);
   const isContinuousClick = mode === "click" && clickMode === "continuous";
-  const isBurstFiring = isPlaying && burstConfig.enabled && burstStatus.phase === "burst";
-  const displayedBpm = isBurstFiring ? burstStatus.effectiveBpm : bpm;
+  const isRampActive = rampConfig.enabled;
+  const isBurstFiring =
+    isPlaying && !isRampActive && burstConfig.enabled && burstStatus.phase === "burst";
+  const displayedBpm = isRampActive
+    ? rampStatus.effectiveBpm
+    : isBurstFiring
+      ? burstStatus.effectiveBpm
+      : bpm;
+
+  const handleSteadyBpmChange = (nextBpm: number) => {
+    if (isRampActive) {
+      onUpdateRampConfig({ enabled: false });
+    }
+    onBpmChange(nextBpm);
+  };
 
   return (
     <section
@@ -107,9 +132,13 @@ export function TempoEngine({
       className={`rounded-2xl border p-3.5 sm:p-5 transition-colors ${
         isBurstFiring
           ? "border-rose-400/75 bg-rose-500/[0.08]"
-          : burstStatus.burstImminent && isPlaying
+          : isRampActive && rampStatus.reachedTarget && isPlaying
             ? "border-amber-400/70 bg-amber-500/[0.06]"
-            : "border-zinc-800 bg-zinc-900"
+            : isRampActive && isPlaying
+              ? "border-teal-400/60 bg-teal-500/[0.05]"
+              : burstStatus.burstImminent && isPlaying && !isRampActive
+                ? "border-amber-400/70 bg-amber-500/[0.06]"
+                : "border-zinc-800 bg-zinc-900"
       }`}
     >
       {/* Top primary BPM readout & nudge buttons (kept above the fold on mobile) */}
@@ -118,7 +147,7 @@ export function TempoEngine({
           <button
             id="btn-bpm-minus-5"
             type="button"
-            onClick={() => onBpmChange(bpm - 5)}
+            onClick={() => handleSteadyBpmChange(displayedBpm - 5)}
             aria-label="Decrease BPM by 5"
             className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 text-xs font-semibold text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 active:scale-95 touch-manipulation"
           >
@@ -127,7 +156,7 @@ export function TempoEngine({
           <button
             id="btn-bpm-minus-1"
             type="button"
-            onClick={() => onBpmChange(bpm - 1)}
+            onClick={() => handleSteadyBpmChange(displayedBpm - 1)}
             aria-label="Decrease BPM by 1"
             className="inline-flex h-11 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 active:scale-95 touch-manipulation"
           >
@@ -139,7 +168,11 @@ export function TempoEngine({
           <div className="flex items-baseline justify-center gap-1.5">
             <span
               className={`font-mono text-4xl sm:text-5xl font-semibold tracking-tight tabular-nums leading-none transition-colors ${
-                isBurstFiring ? "text-rose-300" : "text-zinc-100"
+                isBurstFiring
+                  ? "text-rose-300"
+                  : isRampActive && rampStatus.reachedTarget && isPlaying
+                    ? "text-amber-300"
+                    : "text-zinc-100"
               }`}
             >
               {displayedBpm}
@@ -148,7 +181,32 @@ export function TempoEngine({
               BPM
             </span>
           </div>
-          {burstConfig.enabled && isPlaying ? (
+          {isRampActive ? (
+            <div className="mt-1 inline-flex items-center gap-1.5">
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider tabular-nums ${
+                  rampStatus.reachedTarget && isPlaying
+                    ? "bg-amber-400/20 text-amber-200"
+                    : "bg-teal-400/15 text-teal-200"
+                }`}
+              >
+                <TrendingUp className="h-3 w-3" aria-hidden="true" />
+                {rampConfig.startBpm} → {rampConfig.endBpm} ·{" "}
+                {Math.round(rampStatus.progress * 100)}%
+              </span>
+              {(rampStatus.progress > 0 || rampStatus.reachedTarget) && (
+                <button
+                  type="button"
+                  onClick={onResetRamp}
+                  title="Reset ramp to Start BPM"
+                  aria-label="Reset ramp to Start BPM"
+                  className="inline-flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100"
+                >
+                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          ) : burstConfig.enabled && isPlaying ? (
             <div className="mt-1 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider">
               {isBurstFiring ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2 py-0.5 text-rose-200">
@@ -170,7 +228,7 @@ export function TempoEngine({
             <button
               id="btn-jump-target-bpm"
               type="button"
-              onClick={() => onBpmChange(targetBpm)}
+              onClick={() => handleSteadyBpmChange(targetBpm)}
               className="mt-0.5 text-[11px] text-zinc-400 transition-colors hover:text-amber-300 tabular-nums"
               title="Click to jump to project target BPM"
             >
@@ -183,7 +241,7 @@ export function TempoEngine({
           <button
             id="btn-bpm-plus-1"
             type="button"
-            onClick={() => onBpmChange(bpm + 1)}
+            onClick={() => handleSteadyBpmChange(displayedBpm + 1)}
             aria-label="Increase BPM by 1"
             className="inline-flex h-11 w-10 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 active:scale-95 touch-manipulation"
           >
@@ -192,7 +250,7 @@ export function TempoEngine({
           <button
             id="btn-bpm-plus-5"
             type="button"
-            onClick={() => onBpmChange(bpm + 5)}
+            onClick={() => handleSteadyBpmChange(displayedBpm + 5)}
             aria-label="Increase BPM by 5"
             className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-950 text-xs font-semibold text-zinc-300 transition-colors hover:border-zinc-700 hover:text-zinc-100 active:scale-95 touch-manipulation"
           >
@@ -237,8 +295,8 @@ export function TempoEngine({
           min={MIN_BPM}
           max={MAX_BPM}
           step={1}
-          value={bpm}
-          onChange={(e) => onBpmChange(Number(e.target.value))}
+          value={displayedBpm}
+          onChange={(e) => handleSteadyBpmChange(Number(e.target.value))}
           className="calm-slider w-full"
         />
         <div className="mt-1 flex justify-between text-[11px] text-zinc-500 tabular-nums">

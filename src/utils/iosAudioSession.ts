@@ -47,6 +47,7 @@ interface NavigatorWithAudioSession {
 
 let initialized = false;
 let activeMicCount = 0;
+let activeBackgroundAudioCount = 0;
 let sessionNeedsReassert = false;
 
 const trackedContexts = new Set<AudioContext>();
@@ -203,7 +204,8 @@ function startSilentAudioFallback(): void {
           silentFallbackPlayPending = false;
           if (
             typeof document !== "undefined" &&
-            document.visibilityState === "hidden"
+            document.visibilityState === "hidden" &&
+            activeBackgroundAudioCount === 0
           ) {
             silentFallbackAudio?.pause();
           }
@@ -359,6 +361,34 @@ export function acquireMicAudioSession(): () => void {
 }
 
 /**
+ * Marks that an audio engine (such as the Metronome) intends to keep playing
+ * while the app is backgrounded or the phone screen is locked. Prevents
+ * visibility-hide handlers from pausing the silent fallback and allows
+ * automatic AudioContext recovery after OS interruptions even while hidden.
+ */
+export function acquireBackgroundAudioSession(): () => void {
+  initIosAudioSession();
+  activeBackgroundAudioCount += 1;
+  applyAudioSessionType(getDesiredSessionType(), false);
+
+  let released = false;
+  return () => {
+    if (released) {
+      return;
+    }
+    released = true;
+    activeBackgroundAudioCount = Math.max(0, activeBackgroundAudioCount - 1);
+    if (
+      activeBackgroundAudioCount === 0 &&
+      typeof document !== "undefined" &&
+      document.visibilityState === "hidden"
+    ) {
+      pauseSilentAudioFallback();
+    }
+  };
+}
+
+/**
  * Initializes page-level iOS audio session handling once at app startup.
  * Safe to call multiple times and safe in non-browser environments.
  */
@@ -379,7 +409,9 @@ export function initIosAudioSession(): void {
   const handleVisibilityChange = () => {
     if (document.visibilityState === "hidden") {
       sessionNeedsReassert = true;
-      pauseSilentAudioFallback();
+      if (activeBackgroundAudioCount === 0) {
+        pauseSilentAudioFallback();
+      }
     } else {
       handleForegroundRestore();
     }
@@ -387,7 +419,9 @@ export function initIosAudioSession(): void {
 
   const handlePageHide = () => {
     sessionNeedsReassert = true;
-    pauseSilentAudioFallback();
+    if (activeBackgroundAudioCount === 0) {
+      pauseSilentAudioFallback();
+    }
   };
 
   const handleUserGesture = () => {
@@ -435,7 +469,8 @@ export function initIosAudioSession(): void {
       sessionNeedsReassert = true;
     } else if (
       typeof document === "undefined" ||
-      document.visibilityState === "visible"
+      document.visibilityState === "visible" ||
+      activeBackgroundAudioCount > 0
     ) {
       if (sessionNeedsReassert) {
         ensurePlaybackAudioSession({

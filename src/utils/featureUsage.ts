@@ -279,6 +279,12 @@ export const FEATURE_CATALOG: readonly FeatureDefinition[] = [
     description: "Alternating base & fast burst tempo trainer",
   },
   {
+    id: "practice.tempo_ramp",
+    label: "Tempo Ramp (A → B)",
+    workspace: "practice",
+    description: "Gradual two-point BPM speed-up metronome",
+  },
+  {
     id: "practice.metal_warmups",
     label: "Metal Drill Deck · Warm-Ups",
     workspace: "practice",
